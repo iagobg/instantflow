@@ -52,6 +52,11 @@ defmodule InstantflowWeb.Router do
       live "/processos/:workflow_id/participacao/:page_key", ParticipantLive, :index
       live "/processos/:workflow_id/participacao/:page_key/registros/:id", ParticipantLive, :show
       live "/processos/:workflow_id/fluxo", FlowLive, :index
+
+      live "/processos/:workflow_id/quadros/:board/versoes/:version/etapas/:stage/fluxo",
+           FlowLive,
+           :board
+
       live "/processos/:workflow_id/registros/:id/fluxo", FlowLive, :show
       live "/processos/:workflow_id", ProcessLive, :index
       live "/processos/:workflow_id/p/:page_key", ProcessLive, :index

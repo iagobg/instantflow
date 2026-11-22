@@ -3,7 +3,7 @@ defmodule Instantflow.WorkflowRuntime.StageBoardsTest do
   import Instantflow.WorkflowFixtures
   import Instantflow.IdentityFixtures
   alias Instantflow.{Access, Identity, WorkflowCatalog}
-  alias Instantflow.WorkflowCatalog.Views
+  alias Instantflow.WorkflowCatalog.{Flows, Views}
 
   test "stage totals authorize before paging and every column has an independent bounded page" do
     f = fixture()
@@ -48,8 +48,11 @@ defmodule Instantflow.WorkflowRuntime.StageBoardsTest do
     assert hd(filtered.rows).title == "Proposta 1"
     assert column(filtered, "review").total == 0
 
-    assert Views.board(f.requester, f.version.workflow_id, "board", %{"stage" => "review"}).total ==
-             1
+    selected = Views.board(f.requester, f.version.workflow_id, "board", %{"stage" => "review"})
+    assert selected.total == 1
+    assert [%{id: "review", rows: [%{id: ^early}]}] = selected.columns
+    assert Enum.find(selected.stages, &(&1.id == "draft")).count == 35
+    assert Enum.find(selected.stages, &(&1.id == "review")).count == 1
   end
 
   test "an empty current publication still has ordered empty columns and a view entry" do
@@ -100,6 +103,55 @@ defmodule Instantflow.WorkflowRuntime.StageBoardsTest do
 
     assert Views.board(f.requester, version.workflow_id, "board", %{"version_id" => "999999"}).version ==
              nil
+  end
+
+  test "the process board resolves renamed views per pin and applies the source field and audience rules" do
+    f = fixture()
+    old_id = record(f, "Histórico autorizado")
+    [old_view] = f.definition["views"]
+
+    table =
+      Map.merge(old_view, %{"type" => "table", "key" => "nova_lista", "columns" => ["stage"]})
+
+    hidden_board = Map.merge(old_view, %{"key" => "sigiloso", "visibility_roles" => ["reviewer"]})
+    definition = Map.put(f.definition, "views", [hidden_board, table])
+    {:ok, current} = WorkflowCatalog.publish(f.admin, definition, f.bindings, 2)
+    board = Views.board(f.requester, current.workflow_id, "process-board", %{})
+    assert board.version.id == current.id
+    assert board.total == 0
+    assert board.source == %{key: "nova_lista", type: "table"}
+
+    new_id = record(%{f | version: current}, "Título fora da projeção")
+    stranger = staff_fixture("staff")
+    {:ok, _} = Access.grant(f.admin, stranger.id, stranger.department_id, "teacher")
+    stranger = Identity.scope(stranger.user_id, stranger.organization_id)
+    record(%{f | version: current, requester: stranger}, "Outro solicitante")
+    board = Views.board(f.requester, current.workflow_id, "process-board", %{})
+    assert Enum.map(board.version_options, & &1.id) == [current.id, f.version.id]
+    assert [%{id: ^new_id, title: title}] = board.rows
+    assert title == "Registro ##{new_id}"
+    assert column(board, "draft").total == 1
+
+    explicit = Views.board(f.requester, current.workflow_id, "derived-nova_lista", %{})
+    assert explicit.rows == board.rows
+
+    assert {:ok, _} =
+             Flows.get(
+               f.requester,
+               current.workflow_id,
+               {:board, "derived-nova_lista", current.id}
+             )
+
+    assert {:error, :not_found} =
+             Flows.get(f.requester, current.workflow_id, {:board, "sigiloso", current.id})
+
+    history =
+      Views.board(f.requester, current.workflow_id, "process-board", %{
+        "version_id" => f.version.id
+      })
+
+    assert history.source == %{key: "board", type: "board"}
+    assert [%{id: ^old_id, title: "Histórico autorizado"}] = history.rows
   end
 
   test "private fields cannot become card titles, filter values or counts and revoked grants apply immediately" do
@@ -266,6 +318,11 @@ defmodule Instantflow.WorkflowRuntime.StageBoardsTest do
     assert result.version.id == f.version.id
     assert Enum.map(result.rows, & &1.id) == [own]
     assert result.total == 1
+
+    hidden_pin = Enum.at(candidates, 1).id
+
+    assert {:error, :not_found} =
+             Flows.get(f.requester, f.version.workflow_id, {:board, "board", hidden_pin})
   end
 
   test "switching organizations never reveals cases or version options of a foreign board" do
@@ -291,6 +348,9 @@ defmodule Instantflow.WorkflowRuntime.StageBoardsTest do
     foreign_scope = Identity.scope(f.requester.user_id, organization.id)
     denied = Views.board(foreign_scope, f.version.workflow_id, "board", %{})
     assert denied.rows == [] and denied.total == 0 and denied.version_options == []
+
+    assert {:error, :not_found} =
+             Flows.get(foreign_scope, f.version.workflow_id, {:board, "board", f.version.id})
   end
 
   defp fixture do

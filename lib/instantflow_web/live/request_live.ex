@@ -66,6 +66,7 @@ defmodule InstantflowWeb.RequestLive do
                dirty: false,
                stale: false,
                active_section: nil,
+               activity_timer: nil,
                review_revision: data.ticket.revision,
                action_key: Ecto.UUID.generate(),
                reason: to_form(%{}, as: :action),
@@ -96,13 +97,19 @@ defmodule InstantflowWeb.RequestLive do
       values = preserve_attachments(definition, socket.assigns.editors[key], values)
       editor = Editor.draft(socket.assigns.editors[key], values)
 
+      changed? = editor != socket.assigns.editors[key]
+      scope = socket.assigns.current_scope
+      ticket_id = socket.assigns.data.ticket.id
+
       projection =
-        Presence.heartbeat(socket.assigns.current_scope, socket.assigns.data.ticket.id, key)
+        if changed?,
+          do: Presence.heartbeat(scope, ticket_id, key),
+          else: Presence.project(scope, ticket_id)
 
       case projection do
         {:ok, _} ->
-          socket = socket |> assign(active_section: key) |> put_editor(key, editor)
-          refresh_presence(socket, projection)
+          socket = if changed?, do: mark_activity(socket, key), else: socket
+          refresh_presence(put_editor(socket, key, editor), projection)
 
         _ ->
           refresh(socket)
@@ -165,7 +172,9 @@ defmodule InstantflowWeb.RequestLive do
         {:ok, result} ->
           # A save acknowledges only this section. Other authorized drafts survive.
           socket =
-            assign(socket,
+            socket
+            |> stop_activity(key)
+            |> assign(
               editors: Map.delete(socket.assigns.editors, key),
               review_revision:
                 if(result["revision"] == data.ticket.revision + 1,
@@ -194,20 +203,40 @@ defmodule InstantflowWeb.RequestLive do
     end
   end
 
-  def handle_event("reapply", %{"key" => key}, socket) do
-    editor = socket.assigns.editors[key]
-    section = Enum.find(socket.assigns.data.sections, &(&1.key == key))
+  def handle_event(event, %{"key" => key} = params, socket)
+      when event in ["reapply", "keep-saved-field"] do
+    {:noreply, socket} = refresh(socket)
+    data = socket.assigns.data
 
-    if editor && editor.comparing && section && key in socket.assigns.data.editable do
-      {:noreply,
-       put_editor(socket, key, Editor.reapply(editor, section, socket.assigns.data.ticket))}
+    with %{comparing: true, conflict: true} = editor <- socket.assigns.editors[key],
+         true <- key in data.editable,
+         section when not is_nil(section) <- Enum.find(data.sections, &(&1.key == key)),
+         true <- params["revision"] == to_string(section.revision),
+         true <- params["stage_revision"] == to_string(data.ticket.stage_revision) do
+      if event == "reapply" do
+        {:noreply, put_editor(socket, key, Editor.reapply(editor, section, data.ticket))}
+      else
+        definition = Enum.find(data.section_definitions, &(&1["key"] == key))
+        field = params["field"]
+
+        if Enum.any?(definition["fields"], &(&1["key"] == field)) do
+          values = Map.put(editor.values, field, section.values[field])
+          {:noreply, put_editor(socket, key, Editor.draft(editor, values))}
+        else
+          refresh(socket)
+        end
+      end
     else
-      refresh(socket)
+      _ -> {:noreply, put_flash(socket, :error, "Confira os valores atuais antes de reaplicar.")}
     end
   end
 
   def handle_event("discard", %{"key" => key}, socket) do
-    refresh(assign(socket, :editors, Map.delete(socket.assigns.editors, key)))
+    refresh(
+      socket
+      |> stop_activity(key)
+      |> assign(:editors, Map.delete(socket.assigns.editors, key))
+    )
   end
 
   def handle_event("reason", %{"action" => params}, socket) do
@@ -518,6 +547,14 @@ defmodule InstantflowWeb.RequestLive do
          socket.assigns.data.ticket.id == id, do: refresh(socket), else: {:noreply, socket}
   end
 
+  def handle_info({:timeout, timer, :editing_idle}, socket) do
+    if timer == socket.assigns.activity_timer do
+      {:noreply, stop_activity(socket, socket.assigns.active_section)}
+    else
+      {:noreply, socket}
+    end
+  end
+
   def handle_info(%Phoenix.Socket.Broadcast{event: "presence_diff"}, socket),
     do:
       refresh_presence(
@@ -595,6 +632,7 @@ defmodule InstantflowWeb.RequestLive do
         # already closed uploads. Clear protected values before leaving.
         {:noreply,
          socket
+         |> stop_activity(socket.assigns.active_section)
          |> assign(
            data: nil,
            editors: %{},
@@ -686,9 +724,14 @@ defmodule InstantflowWeb.RequestLive do
 
     documents_before = Map.get(socket.assigns, :documents_before)
 
+    socket =
+      if socket.assigns.active_section in data.editable,
+        do: socket,
+        else: stop_activity(socket, socket.assigns.active_section)
+
     socket
     |> assign(
-      presence: presence,
+      editing_peers: editing_peers(presence, socket.assigns.current_scope.user_id),
       attachment_options: attachment_options,
       document_count: length(documents.rows),
       documents_before: documents_before,
@@ -707,8 +750,6 @@ defmodule InstantflowWeb.RequestLive do
       assignment_search: to_form(%{"query" => assignment_query}, as: :assignment_search),
       editors: editors,
       forms: forms,
-      active_section:
-        if(socket.assigns.active_section in data.editable, do: socket.assigns.active_section),
       participant_query: participant_query,
       participant_forms: participant_forms,
       communication_forms: Map.new(communications, &{&1.key, to_form(%{}, as: :release)}),
@@ -745,7 +786,10 @@ defmodule InstantflowWeb.RequestLive do
          MapSet.new(projection.editable) == MapSet.new(data.editable) do
       {:noreply,
        socket
-       |> assign(:presence, projection.editors)
+       |> assign(
+         :editing_peers,
+         editing_peers(projection.editors, socket.assigns.current_scope.user_id)
+       )
        # The section set is unchanged. Update rows in place so a presence patch
        # does not detach focused inputs and flush their pending debounce on blur.
        |> stream(:sections, data.sections)}
@@ -755,6 +799,27 @@ defmodule InstantflowWeb.RequestLive do
   end
 
   defp refresh_presence(socket, _denied), do: refresh(socket)
+
+  defp editing_peers(presence, user_id) do
+    presence
+    |> Enum.reject(&(&1.user_id == user_id))
+    |> Enum.sort_by(&{&1.name, &1.user_id})
+    |> Enum.group_by(& &1.section, & &1.name)
+  end
+
+  defp mark_activity(socket, key) do
+    if socket.assigns.activity_timer, do: Process.cancel_timer(socket.assigns.activity_timer)
+    timer = :erlang.start_timer(Presence.idle_timeout_ms(), self(), :editing_idle)
+    assign(socket, active_section: key, activity_timer: timer)
+  end
+
+  defp stop_activity(%{assigns: %{active_section: key}} = socket, key) when not is_nil(key) do
+    Presence.stop_editing(socket.assigns.current_scope, socket.assigns.data.ticket.id)
+    Process.cancel_timer(socket.assigns.activity_timer)
+    assign(socket, active_section: nil, activity_timer: nil)
+  end
+
+  defp stop_activity(socket, _key), do: socket
 
   defp put_editor(socket, key, editor) do
     editors = Map.put(socket.assigns.editors, key, editor)
@@ -815,14 +880,27 @@ defmodule InstantflowWeb.RequestLive do
   defp field_options(field, _, _), do: Map.get(field, "options", [])
 
   defp format_field(%{"type" => "directory_reference"} = field, value, data, section) do
-    if is_nil(value),
-      do: "—",
-      else:
-        get_in(data.reference_labels, [section <> "." <> field["key"], value]) ||
-          "Referência indisponível"
+    ref = section <> "." <> field["key"]
+
+    if is_nil(value) do
+      "—"
+    else
+      get_in(data.reference_labels, [ref, value]) ||
+        Enum.find_value(Map.get(data.reference_options, ref, []), "Referência indisponível", fn
+          {label, ^value} -> label
+          _ -> nil
+        end)
+    end
   end
 
+  defp format_field(_, value, _, _) when value in [nil, "", []], do: "Não informado"
+
+  defp format_field(%{"type" => "multiple_choice"}, values, _, _) when is_list(values),
+    do: Enum.join(values, ", ")
+
   defp format_field(_, value, _, _), do: format_value(value)
+  defp same_field_value?(a, b) when a in [nil, "", []] and b in [nil, "", []], do: true
+  defp same_field_value?(a, b), do: a == b
   defp delivery_label("failed"), do: "Falhou"
   defp delivery_label("succeeded"), do: "Concluída"
   defp delivery_label(_), do: "Pendente"
@@ -858,6 +936,17 @@ defmodule InstantflowWeb.RequestLive do
             Solicitação #{@data.ticket.id}
           </h1><p>Revisão {@data.ticket.revision} · {stage_label(@data)}</p>
         </div><span class="badge">{stage_label(@data)}</span>
+      </div>
+      <div id="case-editing-presence" aria-live="polite">
+        <p
+          :for={definition <- @data.section_definitions}
+          :if={peers = @editing_peers[definition["key"]]}
+          id={"editing-summary-#{definition["key"]}"}
+          class="presence-note"
+        >
+          {Enum.join(peers, ", ")} {if length(peers) == 1, do: "está editando", else: "estão editando"}
+          <.link href={"#section-heading-#{definition["key"]}"}>{definition["label"]}</.link>
+        </p>
       </div>
       <section
         id="case-action-summary"
@@ -921,7 +1010,9 @@ defmodule InstantflowWeb.RequestLive do
         <div id="sections" phx-update="stream">
           <section :for={{id, section} <- @streams.sections} id={id} class="card section-card">
             <% definition = Enum.find(@data.section_definitions, &(&1["key"] == section.key)) %>
-            <h2>{definition["label"]}</h2><p>Revisão do formulário: {section.revision}</p>
+            <h2 id={"section-heading-#{section.key}"} tabindex="-1">{definition["label"]}</h2><p>
+              Revisão do formulário: {section.revision}
+            </p>
             <p id={"section-status-#{section.key}"} class="presence-note" role="status">
               <%= cond do %>
                 <% @editors[section.key].conflict -> %>
@@ -941,16 +1032,14 @@ defmodule InstantflowWeb.RequestLive do
               phx-value-key={section.key}
             >Descartar meu rascunho</button>
             <p
-              :for={
-                peer <-
-                  Enum.filter(
-                    @presence,
-                    &(&1.section == section.key and &1.user_id != @current_scope.user_id)
-                  )
-              }
-              class="presence-note"
+              :if={peers = @editing_peers[section.key]}
+              id={"peer-editing-#{section.key}"}
+              class="peer-editing presence-note"
             >
-              {peer.name} está editando este formulário.
+              <.icon name="hero-users" />
+              {Enum.join(peers, ", ")} {if length(peers) == 1,
+                do: "está editando",
+                else: "estão editando"} este formulário.
             </p>
             <div
               :if={@editors[section.key].conflict}
@@ -961,20 +1050,51 @@ defmodule InstantflowWeb.RequestLive do
               <strong>Há alterações neste formulário. Seu rascunho foi preservado.</strong>
               <button class="btn" phx-click="compare" phx-value-key={section.key}>Revisar alterações</button>
               <div :if={@editors[section.key].comparing} id={"comparison-#{section.key}"}>
-                <h3>Versão salva por outra pessoa</h3>
-                <dl>
-                  <div :for={field <- definition["fields"]}>
-                    <dt>{field["label"]}</dt><dd>
-                      {format_field(field, section.values[field["key"]], @data, section.key)}
-                    </dd>
-                  </div>
-                </dl>
+                <h3>Revise o formulário que será salvo</h3>
+                <p>
+                  Confira cada diferença. Você pode manter o valor salvo ou editar seu rascunho abaixo.
+                  Reaplicar prepara o formulário inteiro. Para confirmar, use “Salvar formulário”.
+                </p>
+                <% proposed = cast_values(definition, @editors[section.key].values) %>
+                <div
+                  :for={field <- definition["fields"]}
+                  id={"comparison-#{section.key}-#{field["key"]}"}
+                >
+                  <% saved_value = section.values[field["key"]] %>
+                  <% draft_value = proposed[field["key"]] %>
+                  <h4>{field["label"]}</h4>
+                  <dl>
+                    <%= if same_field_value?(saved_value, draft_value) do %>
+                      <dt>Valor mantido</dt>
+                      <dd>{format_field(field, saved_value, @data, section.key)}</dd>
+                    <% else %>
+                      <dt>Valor salvo</dt>
+                      <dd>{format_field(field, saved_value, @data, section.key)}</dd>
+                      <dt>Meu rascunho</dt>
+                      <dd>{format_field(field, draft_value, @data, section.key)}</dd>
+                      <dd>
+                        <button
+                          id={"keep-saved-#{section.key}-#{field["key"]}"}
+                          class="btn"
+                          phx-click="keep-saved-field"
+                          phx-value-key={section.key}
+                          phx-value-field={field["key"]}
+                          phx-value-revision={section.revision}
+                          phx-value-stage_revision={@data.ticket.stage_revision}
+                        >Usar valor salvo de {field["label"]}</button>
+                      </dd>
+                    <% end %>
+                  </dl>
+                </div>
                 <button
                   :if={section.key in @data.editable}
+                  id={"reapply-#{section.key}"}
                   class="btn"
                   phx-click="reapply"
                   phx-value-key={section.key}
-                >Reaplicar minhas alterações</button>
+                  phx-value-revision={section.revision}
+                  phx-value-stage_revision={@data.ticket.stage_revision}
+                >Reaplicar formulário revisado</button>
               </div>
               <button class="btn" phx-click="discard" phx-value-key={section.key}>Descartar meu rascunho</button>
             </div>

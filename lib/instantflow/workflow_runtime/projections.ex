@@ -39,30 +39,33 @@ defmodule Instantflow.WorkflowRuntime.Projections do
   def participant_search(actor, workflow_id, page_key, filters \\ %{}) do
     Tenant.read(
       actor,
-      fn scope ->
-        result =
-          fetch_page(
-            scope,
-            Map.put(filters, "workflow_id", positive_integer(workflow_id, 0)),
-            {:participant, page_key}
-          )
-
-        rows =
-          Enum.map(result.tickets, fn ticket ->
-            version = result.versions[ticket.workflow_version_id]
-            page = Instantflow.WorkflowCatalog.ParticipantPages.find(version.definition, page_key)
-
-            %{
-              id: ticket.id,
-              label: page["label"],
-              status: if(page["participant"]["status"], do: stage_label(version, ticket.stage))
-            }
-          end)
-
-        %{rows: rows, total: result.filtered, page: result.page, pages: result.pages}
-      end,
+      &participant_search_scoped(&1, workflow_id, page_key, filters),
       %{rows: [], total: 0, page: 1, pages: 1}
     )
+  end
+
+  @doc false
+  def participant_search_scoped(scope, workflow_id, page_key, filters) do
+    result =
+      fetch_page(
+        scope,
+        Map.put(filters, "workflow_id", positive_integer(workflow_id, 0)),
+        {:participant, page_key}
+      )
+
+    rows =
+      Enum.map(result.tickets, fn ticket ->
+        version = result.versions[ticket.workflow_version_id]
+        page = Instantflow.WorkflowCatalog.ParticipantPages.find(version.definition, page_key)
+
+        %{
+          id: ticket.id,
+          label: page["label"],
+          status: if(page["participant"]["status"], do: stage_label(version, ticket.stage))
+        }
+      end)
+
+    %{rows: rows, total: result.filtered, page: result.page, pages: result.pages}
   end
 
   def participant_options(actor), do: participant_discovery(actor).rows
@@ -73,50 +76,8 @@ defmodule Instantflow.WorkflowRuntime.Projections do
       fn scope ->
         versions = versions(filters, :policy)
 
-        predicate =
-          Enum.reduce(PolicyQuery.groups(versions), dynamic(false), fn [version | _] = equivalent,
-                                                                       acc ->
-            ids = Enum.map(equivalent, & &1.id)
-
-            Enum.reduce(
-              Instantflow.WorkflowCatalog.ParticipantPages.pages(version.definition),
-              acc,
-              fn page, acc ->
-                rule = participant_policy(scope, version, page)
-                key = page["key"]
-
-                dynamic(
-                  [ticket: t],
-                  ^acc or
-                    (t.workflow_version_id in ^ids and
-                       fragment("?->>'key'", parent_as(:page).value) == ^key and ^rule)
-                )
-              end
-            )
-          end)
-
-        admitted =
-          from t in Ticket,
-            as: :ticket,
-            where: t.organization_id == ^scope.organization_id,
-            where: t.workflow_version_id == parent_as(:discovery_version).id,
-            where: ^predicate,
-            select: 1
-
-        ids = Enum.map(versions, & &1.id)
-
         query =
-          from v in Version,
-            as: :discovery_version,
-            join:
-              p in fragment(
-                "jsonb_array_elements(?->'interface'->'pages') WITH ORDINALITY",
-                v.definition
-              ),
-            as: :page,
-            on: true,
-            where: v.id in ^ids,
-            where: exists(subquery(admitted)),
+          from [discovery_version: v, page: p] in participant_page_query(scope, versions),
             distinct: [v.workflow_id, fragment("?->>'key'", p.value)],
             order_by: [v.workflow_id, fragment("?->>'key'", p.value), desc: v.number, desc: v.id],
             select: %{
@@ -134,6 +95,54 @@ defmodule Instantflow.WorkflowRuntime.Projections do
       end,
       empty_options()
     )
+  end
+
+  @doc false
+  def participant_page_query(scope, versions, ticket_id \\ nil) do
+    predicate =
+      Enum.reduce(PolicyQuery.groups(versions), dynamic(false), fn [version | _] = equivalent,
+                                                                   acc ->
+        ids = Enum.map(equivalent, & &1.id)
+
+        Enum.reduce(
+          Instantflow.WorkflowCatalog.ParticipantPages.pages(version.definition),
+          acc,
+          fn page, acc ->
+            rule = participant_policy(scope, version, page)
+            key = page["key"]
+
+            dynamic(
+              [ticket: t],
+              ^acc or
+                (t.workflow_version_id in ^ids and
+                   fragment("?->>'key'", parent_as(:page).value) == ^key and ^rule)
+            )
+          end
+        )
+      end)
+
+    admitted =
+      from t in Ticket,
+        as: :ticket,
+        where: t.organization_id == ^scope.organization_id,
+        where: t.workflow_version_id == parent_as(:discovery_version).id,
+        where: ^predicate,
+        select: 1
+
+    admitted = if ticket_id, do: where(admitted, [ticket: t], t.id == ^ticket_id), else: admitted
+    ids = Enum.map(versions, & &1.id)
+
+    from v in Version,
+      as: :discovery_version,
+      join:
+        p in fragment(
+          "jsonb_array_elements(?->'interface'->'pages') WITH ORDINALITY",
+          v.definition
+        ),
+      as: :page,
+      on: true,
+      where: v.id in ^ids,
+      where: exists(subquery(admitted))
   end
 
   def participant_policy(scope, version, page) do
@@ -176,65 +185,29 @@ defmodule Instantflow.WorkflowRuntime.Projections do
       fn scope ->
         versions = versions(filters, :policy)
 
-        predicate =
-          Enum.reduce(PolicyQuery.groups(versions), dynamic(false), fn [version | _] = equivalent,
-                                                                       acc ->
-            ids = Enum.map(equivalent, & &1.id)
-
-            Enum.reduce(version.definition["views"], acc, fn view, acc ->
-              rule = view_policy(scope, version, view["key"])
-              key = view["key"]
-
-              dynamic(
-                [ticket: t],
-                ^acc or
-                  (t.workflow_version_id in ^ids and
-                     fragment("?->>'key'", parent_as(:declared_view).value) == ^key and
-                     ^rule)
-              )
-            end)
-          end)
-
-        admitted =
-          from t in Ticket,
-            as: :ticket,
-            where: t.organization_id == ^scope.organization_id,
-            where: t.workflow_version_id == parent_as(:discovery_version).id,
-            where: ^predicate,
-            select: 1
-
-        ids = Enum.map(versions, & &1.id)
-
         query =
-          from version in Version,
-            as: :discovery_version,
-            join:
-              view in fragment(
-                "jsonb_array_elements(?->'views') WITH ORDINALITY",
-                version.definition
-              ),
-            as: :declared_view,
-            on: true,
-            where: version.id in ^ids,
-            where: exists(subquery(admitted)),
-            distinct: [version.workflow_id, fragment("?->>'key'", view.value)],
-            order_by: [
-              version.workflow_id,
-              fragment("?->>'key'", view.value),
-              desc: version.number,
-              desc: version.id
-            ],
-            select: %{
-              workflow_id: version.workflow_id,
-              version_id: version.id,
-              key: fragment("?->>'key'", view.value),
-              type: fragment("?->>'type'", view.value),
-              urgency?: fragment("?->'urgency' IS NOT NULL", view.value),
-              view_label: fragment("?->>'label'", view.value),
-              process_label: fragment("?->>'name'", version.definition),
-              position: fragment("?::int", view.ordinality),
-              version_number: version.number
-            }
+          from [discovery_version: version, declared_view: view] in admitted_views(
+                 scope,
+                 versions
+               ),
+               distinct: [version.workflow_id, fragment("?->>'key'", view.value)],
+               order_by: [
+                 version.workflow_id,
+                 fragment("?->>'key'", view.value),
+                 desc: version.number,
+                 desc: version.id
+               ],
+               select: %{
+                 workflow_id: version.workflow_id,
+                 version_id: version.id,
+                 key: fragment("?->>'key'", view.value),
+                 type: fragment("?->>'type'", view.value),
+                 urgency?: fragment("?->'urgency' IS NOT NULL", view.value),
+                 view_label: fragment("?->>'label'", view.value),
+                 process_label: fragment("?->>'name'", version.definition),
+                 position: fragment("?::int", view.ordinality),
+                 version_number: version.number
+               }
 
         query =
           if filters["type"] == "board" do
@@ -260,10 +233,54 @@ defmodule Instantflow.WorkflowRuntime.Projections do
     )
   end
 
+  @doc false
+  def admitted_views(scope, versions) do
+    predicate =
+      Enum.reduce(PolicyQuery.groups(versions), dynamic(false), fn [version | _] = equivalent,
+                                                                   acc ->
+        ids = Enum.map(equivalent, & &1.id)
+
+        Enum.reduce(version.definition["views"], acc, fn view, acc ->
+          rule = view_policy(scope, version, view["key"])
+          key = view["key"]
+
+          dynamic(
+            [ticket: t],
+            ^acc or
+              (t.workflow_version_id in ^ids and
+                 fragment("?->>'key'", parent_as(:declared_view).value) == ^key and
+                 ^rule)
+          )
+        end)
+      end)
+
+    admitted =
+      from t in Ticket,
+        as: :ticket,
+        where: t.organization_id == ^scope.organization_id,
+        where: t.workflow_version_id == parent_as(:discovery_version).id,
+        where: ^predicate,
+        select: 1
+
+    ids = Enum.map(versions, & &1.id)
+
+    from version in Version,
+      as: :discovery_version,
+      join:
+        view in fragment(
+          "jsonb_array_elements(?->'views') WITH ORDINALITY",
+          version.definition
+        ),
+      as: :declared_view,
+      on: true,
+      where: version.id in ^ids,
+      where: exists(subquery(admitted))
+  end
+
   @doc "Resolve a historical board workspace only through authorized record/view discovery."
   def board_workspace(actor, workflow_id) when is_integer(workflow_id) and workflow_id > 0 do
     Tenant.read(actor, fn scope ->
-      case view_discovery(scope, %{"workflow_id" => workflow_id, "type" => "board"}).rows do
+      case view_discovery(scope, %{"workflow_id" => workflow_id}).rows do
         [option | _] -> Repo.get(Version, option.version_id)
         [] -> nil
       end
@@ -282,8 +299,8 @@ defmodule Instantflow.WorkflowRuntime.Projections do
         views =
           if version do
             version.definition["views"]
-            |> Enum.filter(&(&1["type"] == "board" and visible_view?(scope, version, &1)))
-            |> Enum.map(&%{key: &1["key"], type: "board", view_label: &1["label"]})
+            |> Enum.filter(&visible_view?(scope, version, &1))
+            |> Enum.map(&%{key: &1["key"], type: &1["type"], view_label: &1["label"]})
           else
             []
           end

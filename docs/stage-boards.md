@@ -1,9 +1,7 @@
 # D03 — Authorized stage boards
 
 Implemented over the shared record projection, starting from 68894ba. Workflow
-names and school keys do not select application behavior. Configured board views
-now render published stages in definition order, including empty stages, with
-cards drawn from the same authorized section projection as other record views.
+names and school keys do not select application behavior. The process board renders published stages in definition order, including empty stages. For each publication it uses an authorized configured board when available, then an authorized table, calendar or assignment view. Its cards use the selected source’s record and field permissions.
 Table, calendar and assignment views retain their existing page behavior. The global
 request-list board chooser navigates to this same process board; its old mixed-version
 grid has been removed. The selected configured view is carried as a public view key
@@ -50,11 +48,17 @@ assignment filters. Live invalidations preserve the selected version and filters
 clamp pages after moves, and recompute counts. Request list/workspace invalidations
 and periodic reconciliation remain responsible for delivery and revocation.
 
-Opening a card uses the existing case URL. No drag/drop writer or alternate
-transition path was introduced. Normal guarded commands retain validation,
-revision checking and idempotency. Keep a board tab open to observe a case action
-from another tab; a new workspace navigation/reload starts with its normal default
-view, as before this change.
+Selecting **Ir para etapa** brings the chosen stage into view, including stages beyond the first window. Option counts respect the current viewer and other filters. **Ver caminhos** opens the diagram for that stage and board publication. Returning restores the selected stage, publication and case page. On phones each column occupies the board width. **Filtros desta publicação** contains the secondary filters and totals. When several publications are available, their selector appears above the stage picker. **Localizar registro em todas as publicações** finds an accessible ticket by number or by text in a readable configured column. Selecting a match opens its publication, stage and card page. Opening the ticket and returning restores the search and keyboard focus.
+
+Participant pages use their own published audience rules. The participant board groups tickets by stage only when that page releases status, and shows only stages containing the reader’s records. Otherwise it displays one **Meus registros** column. Exact-number lookup checks the ticket’s original publication and page permissions. Publication and page choices respect the reader’s current relationship to each ticket.
+
+## Decisions on board cards
+
+Select **Ações** on a ticket to review its published actions and the values available on that board. Choose the action, enter the reason when required, and select **Confirmar ação**. The card and column counts update after the transition succeeds. The ticket title still opens its full detail and history. Staff handling a service checkout follow the link to the settlement screen.
+
+On desktop, dragging a card to a highlighted stage opens the same review. If two actions lead to that stage, choose which one to take. The **Ações** button works with a keyboard or touch. A participant page releases its own fields and actions. When status is private, the participant can still use an authorized action without seeing stage names.
+
+If a colleague changes the ticket during review, inspect the current data before deciding again. A correction records the reason in the ticket history and a resubmission follows the return stage defined for that ticket. If the connection drops during confirmation, reconnect on the same board to check the original command receipt. The browser stores only the ticket number and command reference for that check.
 
 ## Roteiro curto em PT-BR
 
@@ -63,9 +67,8 @@ Use [a preparação isolada](school-demo.md). O processo continua em
 IDs de outras instalações devem ser obtidos pela navegação normal.
 
 1. Entre como admin@escola.example e abra o processo de requisições.
-2. Em Visualização, escolha **Gargalos por etapa** e clique em **Filtrar**.
-3. Confira **Versão publicada do quadro**, o cabeçalho da versão e os totais de
-   cada coluna. Use a rolagem horizontal para mostrar recebimento e etapas finais.
+2. Abra **Quadro de Acompanhamento**, selecione a etapa em **Ir para etapa** e clique em **Exibir**.
+3. Confira a versão e os totais por coluna. Quando houver mais de uma publicação disponível, use **Publicação do quadro** e clique em **Exibir**. Use **Localizar registro em todas as publicações** para encontrar um caso antigo. Em **Ver caminhos**, confira a etapa no fluxo publicado e retorne ao quadro.
 4. Se uma etapa tiver mais de dez casos, use Anterior/Próxima dentro dela. Se o
    processo tiver mais de dez etapas, use a paginação de etapas. Esses controles
    substituem somente a página de casos/etapas consultada; não movem casos.
@@ -80,7 +83,7 @@ IDs de outras instalações devem ser obtidos pela navegação normal.
    etapas continuam presentes, com zero casos acessíveis. Essa conta não aprova
    propostas nem reserva orçamento.
 8. Retorne ao apresentador. Para comparar publicações, escolha uma versão
-   autorizada no seletor e clique em Filtrar. A demo local possui apenas v1;
+   autorizada no seletor e clique em **Exibir**. A demo local possui apenas v1;
    os testes de versões incompatíveis/históricas são descritos abaixo.
 
 ## Actual browser evidence — 2026-10-23

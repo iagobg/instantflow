@@ -1,46 +1,82 @@
-// Connection state is advisory; every command is authorized and revision-checked by the server.
-export const Collaboration = {
+// Install before the first channel join. Static LiveViews can already display
+// command buttons when the initial connection fails.
+export function guardWorkspaceCommands(liveSocket) {
+  const guard = event => {
+    if (document.documentElement.dataset.connection === "online" && liveSocket.isConnected()) return
+    if (!event.target.closest(".app-shell")) return
+    const click = event.target.closest("[phx-click]")?.getAttribute("phx-click")
+    const serverClick = click && (!click.startsWith("[") || JSON.parse(click).some(([op]) => op === "push"))
+    if ((event.type === "submit" && event.target.matches("[phx-submit]")) ||
+        (event.type === "click" && (serverClick || event.target.closest("[data-authoritative]")))) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+    }
+  }
+  document.addEventListener("submit", guard, true)
+  document.addEventListener("click", guard, true)
+}
+
+export const WorkspaceConnection = {
   mounted() {
-    this.ready = true
-    this.el.setAttribute("role", "status")
-    this.el.textContent = "Conexão ativa. Alterações só são salvas após confirmação."
-    this.sync = () => {
-      if (this.ready) this.pushEvent("heartbeat", {})
+    this.workspace = this.el.closest(".app-shell")
+    this.generation = 0
+    this.setState = state => {
+      document.documentElement.dataset.connection = state
     }
-    this.timer = setInterval(this.sync, 15000)
-    this.blockOffline = event => {
-      const command = event.type === "submit"
-        ? event.target.querySelector("[data-authoritative]")
-        : event.target.closest("[data-authoritative]")
-      if (!this.ready && command) {
-        event.preventDefault()
-        event.stopImmediatePropagation()
-      }
-    }
-    document.addEventListener("submit", this.blockOffline, true)
-    document.addEventListener("click", this.blockOffline, true)
+    this.setState("online")
   },
   disconnected() {
-    this.ready = false
-    this.el.textContent = "Conexão interrompida. Rascunhos nesta aba ainda não enviados permanecem locais."
-    document.querySelectorAll("[data-authoritative]").forEach(button => {
-      button.disabled = true
+    this.generation++
+    this.setState("offline")
+    this.workspace.querySelectorAll('button[phx-click]:not([phx-click^="["]), form[phx-submit] button:not([type="button"])').forEach(control => {
+      if (!control.hasAttribute("aria-disabled")) {
+        control.setAttribute("aria-disabled", "true")
+        control.dataset.connectionPaused = ""
+      }
+    })
+    this.workspace.querySelectorAll("[data-authoritative]").forEach(control => {
+      control.disabled = true
     })
   },
   reconnected() {
-    this.el.textContent = "Reconectando: conferindo os dados atuais antes de liberar ações…"
-    // Reconcile before allowing commands; never replay a mutation on reconnect.
-    this.pushEvent("reconcile", {}, () => {
-      this.ready = true
-      this.el.textContent = "Conexão restabelecida. Confira os estados de cada formulário."
-      document.querySelectorAll("[data-authoritative]").forEach(button => {
-        button.disabled = button.dataset.blocked === "true"
+    const generation = ++this.generation
+    this.setState("checking")
+    const enable = () => {
+      if (generation !== this.generation) return
+      this.workspace.querySelectorAll("[data-authoritative]").forEach(control => {
+        control.disabled = control.dataset.blocked === "true"
       })
-    })
+      this.workspace.querySelectorAll("[data-connection-paused]").forEach(control => {
+        control.removeAttribute("aria-disabled")
+        delete control.dataset.connectionPaused
+      })
+      this.setState("online")
+    }
+    // The join already loaded a fresh authorized view. Case and record workspaces
+    // also reconcile their recovered forms before enabling another command.
+    if (this.workspace.querySelector('[phx-hook="Collaboration"]')) {
+      this.pushEvent("reconcile", {}, enable)
+    } else {
+      enable()
+    }
+  },
+  destroyed() {
+    this.generation++
+    if (!document.getElementById(this.el.id) || document.getElementById(this.el.id) === this.el) {
+      delete document.documentElement.dataset.connection
+    }
+  },
+}
+
+export const Collaboration = {
+  mounted() {
+    this.timer = setInterval(() => {
+      if (document.documentElement.dataset.connection === "online") {
+        this.pushEvent("heartbeat", {})
+      }
+    }, 15000)
   },
   destroyed() {
     clearInterval(this.timer)
-    document.removeEventListener("submit", this.blockOffline, true)
-    document.removeEventListener("click", this.blockOffline, true)
-  }
+  },
 }

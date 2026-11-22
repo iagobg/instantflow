@@ -33,6 +33,18 @@ defmodule InstantflowWeb.DiscoveryPaginationLiveTest do
     {:ok, list, _} = live(login(build_conn(), actor), "/o/horizonte/processos")
     assert has_element?(list, "#process-discovery-count", "30 processo(s)")
     refute has_element?(list, "#open-process-#{target.workflow_id}")
+
+    list
+    |> form("#process-discovery-filters", discovery: %{query: "Sem correspondência"})
+    |> render_submit()
+
+    assert has_element?(list, "#process-search-empty #clear-process-search")
+    refute has_element?(list, "#processes-empty")
+    refute has_element?(list, "#create-process")
+    list |> element("#clear-process-search") |> render_click()
+    assert has_element?(list, "#process-discovery-count", "30 processo(s)")
+    refute has_element?(list, "#process-search-empty")
+
     list |> element("#process-discovery-next") |> render_click()
     assert has_element?(list, "#open-process-#{target.workflow_id}")
 
@@ -54,6 +66,28 @@ defmodule InstantflowWeb.DiscoveryPaginationLiveTest do
       process,
       "/o/horizonte/processos/#{target.workflow_id}/registros/#{ticket.id}"
     )
+  end
+
+  test "a participant can reach their own empty participation section from home" do
+    admin = staff_fixture()
+
+    visitor =
+      BuilderFixtures.invite_external(admin, "family-#{Ecto.UUID.generate()}@example.test")
+
+    conn = login(build_conn(), visitor)
+    {:ok, home, _} = live(conn, "/o/horizonte")
+
+    assert has_element?(
+             home,
+             "#home-participation[href='/o/horizonte/processos#participations-heading']"
+           )
+
+    refute has_element?(home, "#home-templates")
+
+    {:ok, catalog, _} = live(conn, "/o/horizonte/processos")
+    assert has_element?(catalog, "#participations-heading")
+    assert has_element?(catalog, "#participations-empty")
+    refute has_element?(catalog, "#create-process")
   end
 
   test "publication and current grant invalidation refresh pure-layout navigation" do

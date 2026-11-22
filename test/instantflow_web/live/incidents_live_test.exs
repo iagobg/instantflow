@@ -16,6 +16,9 @@ defmodule InstantflowWeb.IncidentsLiveTest do
         ~p"/o/horizonte/processos/#{f.version.workflow_id}"
       )
 
+    assert has_element?(dean, "#stage-board-columns #open-process-record-#{id}")
+    dean |> element("#record_presentations-triage") |> render_click()
+
     assert has_element?(
              dean,
              "#process-urgency-status[role='status'][aria-live='polite']",
@@ -30,7 +33,7 @@ defmodule InstantflowWeb.IncidentsLiveTest do
       "record_filter" => %{"fields" => %{"report.urgency" => "Rotina"}, "stage" => ""}
     })
 
-    refute has_element?(dean, "#process_records-#{id}")
+    refute has_element?(dean, "#open-process-record-#{id}")
 
     {:ok, other, _} =
       live(
@@ -39,7 +42,7 @@ defmodule InstantflowWeb.IncidentsLiveTest do
       )
 
     assert has_element?(other, "#process-record-count", "0 registro(s)")
-    refute has_element?(other, "#process_records-#{id}")
+    refute has_element?(other, "#open-process-record-#{id}")
   end
 
   test "dean and assigned counselor save independent sections; reassign removes protected drafts and presence",

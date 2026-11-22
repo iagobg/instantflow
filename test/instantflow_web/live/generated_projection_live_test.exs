@@ -76,6 +76,8 @@ defmodule InstantflowWeb.GeneratedProjectionLiveTest do
     refute has_element?(view, "#create-process-record")
     refute has_element?(view, "#record_presentations-internal_queue")
     assert has_element?(view, "#process-record-count", "26")
+    assert has_element?(view, "#board-column-draft")
+    view |> element("#record_presentations-my_repairs") |> render_click()
     assert has_element?(view, "#process-record-page", "1 / 2")
     assert has_element?(view, "#open-process-record-#{List.last(ids)}")
     refute has_element?(view, "#open-process-record-#{hd(ids)}")

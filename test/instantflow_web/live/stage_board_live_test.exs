@@ -31,6 +31,17 @@ defmodule InstantflowWeb.StageBoardLiveTest do
 
     refute has_element?(board, "#process-records-block #record-presentations")
     assert has_element?(board, "#process-records-block #create-process-record")
+    assert has_element?(board, "#board-stage-picker #record_filter_stage")
+    assert has_element?(board, "#board-stage-picker #filter-process-records[type=submit]")
+    assert has_element?(board, "details#board-filter-details:not([open]) > summary")
+    assert has_element?(board, "#board-filter-details #record_filter_query")
+
+    assert has_element?(
+             board,
+             "#process-record-filters input[type=hidden][name='record_filter[version_id]']"
+           )
+
+    assert has_element?(board, "#board-filter-details #apply-board-filters[type=submit]")
     assert has_element?(board, "#board-version[data-version-id='#{f.version.id}']")
     assert has_element?(board, "#board-count-draft", "10 exibidos de 32")
     assert has_element?(board, "#board-count-review", "1 exibidos de 1")
@@ -42,15 +53,25 @@ defmodule InstantflowWeb.StageBoardLiveTest do
     assert has_element?(board, "#board-column-draft #open-process-record-#{hd(drafts)}")
     assert has_element?(board, "#board-column-review #open-process-record-#{early}")
     refute has_element?(board, "#process-record-pagination")
-    assert has_element?(board, "#board-column-draft h5", "Proposta 1")
+
+    assert has_element?(
+             board,
+             "#board-column-draft h5 #open-process-record-#{hd(drafts)}",
+             "Proposta 1"
+           )
+
+    refute has_element?(board, "#board-column-draft .stage-board-card dt", "Etapa")
 
     board
     |> form("#process-record-filters",
-      record_filter: %{view: "board", fields: %{"request.summary" => "Proposta 1"}}
+      record_filter: %{fields: %{"request.summary" => "Proposta 1"}}
     )
     |> render_submit()
 
+    assert has_element?(board, "#board-filter-details summary", "filtros ativos (1)")
     assert has_element?(board, "#board-count-draft", "1 exibidos de 1")
+    assert has_element?(board, "#record_filter_stage option[value='draft']", "(1)")
+    assert has_element?(board, "#record_filter_stage option[value='review']", "(0)")
     assert has_element?(board, "#board-empty-review")
     assert has_element?(board, "#open-process-record-#{hd(drafts)}")
     refute has_element?(board, "#open-process-record-#{early}")
@@ -81,7 +102,7 @@ defmodule InstantflowWeb.StageBoardLiveTest do
     peer |> element("#record_presentations-board") |> render_click()
 
     board
-    |> form("#process-record-filters", record_filter: %{view: "board", query: to_string(id)})
+    |> form("#process-record-filters", record_filter: %{query: to_string(id)})
     |> render_submit()
 
     assert has_element?(board, "#board-column-finance #open-process-record-#{id}")
@@ -132,7 +153,7 @@ defmodule InstantflowWeb.StageBoardLiveTest do
 
     board
     |> form("#process-record-filters",
-      record_filter: %{view: "board", version_id: to_string(f.version.id)}
+      record_filter: %{version_id: to_string(f.version.id)}
     )
     |> render_submit()
 
@@ -173,7 +194,7 @@ defmodule InstantflowWeb.StageBoardLiveTest do
     assert denied.rows == [] and denied.version_options == [] and denied.version == nil
   end
 
-  test "large definitions page their stage window without leaving cards from the previous window",
+  test "a late stage is reachable by paging and by applying its stage filter",
        %{conn: conn} do
     f = board_fixture()
 
@@ -219,13 +240,43 @@ defmodule InstantflowWeb.StageBoardLiveTest do
 
     assert has_element?(board, "#board-column-stage1 #open-process-record-#{id}")
     refute has_element?(board, "#board-column-stage11")
+
+    for index <- 1..11 do
+      assert {:ok, _} = transition(f.requester, id, "next#{index}")
+    end
+
+    other = create_ticket(%{f | version: version})
+
+    board
+    |> form("#process-record-filters", record_filter: %{stage: "stage12"})
+    |> render_submit()
+
+    assert has_element?(board, "#board-loaded-count", "1 exibidos de 1")
+    assert has_element?(board, "#board-selected-stage12[tabindex='-1']")
+    assert has_element?(board, "#board-column-stage12 #open-process-record-#{id}")
+    assert has_element?(board, "#record_filter_stage option[value='stage1']", "(1)")
+    assert has_element?(board, "#record_filter_stage option[value='stage12'][selected]", "(1)")
+    refute has_element?(board, "#board-column-pages")
+    refute has_element?(board, "#open-process-record-#{other}")
+
+    board
+    |> form("#process-record-filters", record_filter: %{stage: "stage15"})
+    |> render_submit()
+
+    assert has_element?(board, "#board-empty-stage15")
+    assert has_element?(board, "#board-loaded-count", "0 exibidos de 0")
+
+    board |> form("#process-record-filters", record_filter: %{stage: ""}) |> render_submit()
+    assert has_element?(board, "#board-column-stage1 #open-process-record-#{other}")
+    assert has_element?(board, "#board-loaded-count", "1 exibidos de 2")
     board |> element("#board-columns-next") |> render_click()
     assert has_element?(board, "#board-empty-stage11")
     assert has_element?(board, "#board-empty-stage15")
     refute has_element?(board, "#board-column-stage1")
-    refute has_element?(board, "#open-process-record-#{id}")
+    assert has_element?(board, "#board-column-stage12 #open-process-record-#{id}")
+    refute has_element?(board, "#open-process-record-#{other}")
     board |> element("#board-columns-previous") |> render_click()
-    assert has_element?(board, "#board-column-stage1 #open-process-record-#{id}")
+    assert has_element?(board, "#board-column-stage1 #open-process-record-#{other}")
     refute has_element?(board, "#board-column-stage11")
   end
 
@@ -287,11 +338,27 @@ defmodule InstantflowWeb.StageBoardLiveTest do
 
     board
     |> form("#process-record-filters",
-      record_filter: %{view: "board", version_id: to_string(f.version.id), query: "Aprovação"}
+      record_filter: %{version_id: to_string(f.version.id), query: "Aprovação"}
     )
     |> render_submit()
 
     board |> element("#board-next-draft") |> render_click()
+    assert has_element?(board, "#board-count-draft", "1 exibidos de 11")
+
+    {:ok, stage_flow, _} =
+      board |> element("#board-flow-review") |> render_click() |> follow_redirect(conn)
+
+    assert has_element?(stage_flow, "#flow-version[data-version-id='#{f.version.id}']")
+    assert has_element?(stage_flow, "#flow-board-context")
+    assert has_element?(stage_flow, "#graph-nodes [data-stage='review'].focused")
+    assert has_element?(stage_flow, "#graph-inspection-connections", "Solicitar correção")
+    refute has_element?(stage_flow, "#graph-current-status")
+
+    {:ok, board, _} =
+      stage_flow |> element("#flow-back-process") |> render_click() |> follow_redirect(conn)
+
+    assert has_element?(board, "#board-version[data-version-id='#{f.version.id}']")
+    assert has_element?(board, "#record_filter_query[value='Aprovação']")
     assert has_element?(board, "#board-count-draft", "1 exibidos de 11")
 
     {:ok, record, _} =
@@ -367,23 +434,71 @@ defmodule InstantflowWeb.StageBoardLiveTest do
     assert has_element?(restored, "#record-view-browser-count", "Página 2 de 2")
   end
 
-  test "board setup guidance is author-only and does not invent a board", %{conn: conn} do
+  test "a configured list supplies the default board and retains its original bookmark", %{
+    conn: conn
+  } do
     f = workflow_fixture()
-    create_ticket(f)
+    id = create_ticket(f)
+    key = hd(f.definition["views"])["key"]
+    conn = login(conn, f.requester)
+    path = ~p"/o/horizonte/processos/#{f.version.workflow_id}"
+    {:ok, board, _} = live(conn, path)
+    assert has_element?(board, "#record_presentations-process-board[aria-pressed=true]")
+    assert has_element?(board, "#board-column-draft #open-process-record-#{id}")
+    board |> element("#record_presentations-#{key}") |> render_click()
+    assert has_element?(board, "#process-records #open-process-record-#{id}")
+    {:ok, bookmarked, _} = live(conn, path <> "?view=" <> key)
+    assert has_element?(bookmarked, "#record_presentations-#{key}[aria-pressed=true]")
+    assert has_element?(bookmarked, "#process-records #open-process-record-#{id}")
+  end
 
-    {:ok, author, _} =
-      live(login(conn, f.admin), ~p"/o/horizonte/processos/#{f.version.workflow_id}")
+  test "a board-only publication offers a one-step list of its authorized cases", %{conn: conn} do
+    f = board_fixture()
+    id = create_ticket(f)
 
-    assert has_element?(author, "#board-setup-guidance a[href='/o/horizonte/modelos']")
-    refute has_element?(author, "#record-presentations button", "Quadro de Acompanhamento")
+    {:ok, board, _} =
+      live(login(conn, f.requester), ~p"/o/horizonte/processos/#{f.version.workflow_id}")
 
-    {:ok, requester, _} =
-      live(
-        login(Phoenix.ConnTest.build_conn(), f.requester),
-        ~p"/o/horizonte/processos/#{f.version.workflow_id}"
-      )
+    board |> element("#record_presentations-list-board") |> render_click()
+    assert has_element?(board, "#record_presentations-list-board[aria-pressed=true]")
+    assert has_element?(board, "#process-records #open-process-record-#{id}")
+    board |> element("#record_presentations-board") |> render_click()
+    assert has_element?(board, "#board-column-draft #open-process-record-#{id}")
+    assert has_element?(board, "#record_presentations-list-board[aria-pressed=false]")
+  end
 
-    refute has_element?(requester, "#board-setup-guidance")
+  test "the publication chooser opens a renamed historical table and its pinned flow", %{
+    conn: conn
+  } do
+    f = workflow_fixture()
+    id = create_ticket(f)
+    [table] = f.definition["views"]
+
+    definition =
+      Map.put(f.definition, "views", [
+        Map.merge(table, %{"type" => "board", "key" => "novo_quadro"})
+      ])
+
+    {:ok, latest} = WorkflowCatalog.publish(f.admin, definition, f.bindings, 1)
+    conn = login(conn, f.requester)
+    {:ok, board, _} = live(conn, ~p"/o/horizonte/processos/#{f.version.workflow_id}")
+    assert has_element?(board, "#board-version[data-version-id='#{latest.id}']")
+
+    board
+    |> form("#process-record-filters", record_filter: %{version_id: to_string(f.version.id)})
+    |> render_submit()
+
+    assert has_element?(board, "#board-column-draft #open-process-record-#{id}")
+
+    {:ok, flow, _} =
+      board |> element("#board-flow-draft") |> render_click() |> follow_redirect(conn)
+
+    assert has_element?(flow, "#flow-version[data-version-id='#{f.version.id}']")
+
+    {:ok, restored, _} =
+      flow |> element("#flow-back-process") |> render_click() |> follow_redirect(conn)
+
+    assert has_element?(restored, "#board-column-draft #open-process-record-#{id}")
   end
 
   defp board_fixture do

@@ -3,7 +3,7 @@ defmodule InstantflowWeb.RecordNavigation do
   use InstantflowWeb, :verified_routes
 
   def context(value) when is_map(value) do
-    scalar(value, ~w(view page_key view_page))
+    scalar(value, ~w(view page_key view_page ticket_search search_page focus_ticket))
     |> Map.put("filters", filters(value["filters"]))
     |> Enum.reject(fn {_, v} -> v in ["", %{}] end)
     |> Map.new()

@@ -3,7 +3,7 @@ defmodule InstantflowWeb.TemplateLive do
   import InstantflowWeb.WorkflowGraphComponents
   import InstantflowWeb.AuthoringPanels, only: [workspace_panel: 1, participant_preview_panel: 1]
   alias Instantflow.{Identity, WorkflowCatalog.Templates}
-  alias Instantflow.WorkflowCatalog.{Authoring, Definition, Diff, Graph, Interchange}
+  alias Instantflow.WorkflowCatalog.{Authoring, Definition, Diff, Graph, Interchange, Workspaces}
   alias InstantflowWeb.TemplatesLive
 
   @labels %{
@@ -633,10 +633,19 @@ defmodule InstantflowWeb.TemplateLive do
 
   defp load(socket, review) do
     d = review.draft.definition
+    published_id = review.draft.published_version_id
+
+    published_workspace? =
+      not is_nil(published_id) and
+        match?(
+          %{id: ^published_id},
+          Workspaces.get(socket.assigns.current_scope, review.draft.workflow_id)
+        )
 
     socket
     |> assign(
       draft: review.draft,
+      published_workspace?: published_workspace?,
       preview: nil,
       review_errors: review.errors,
       publication_confirmation: false,
@@ -1756,6 +1765,28 @@ defmodule InstantflowWeb.TemplateLive do
               <% true -> %>
                 Pronto para revisar e confirmar a publicação.
             <% end %>
+          </p>
+          <.link
+            :if={@published_workspace?}
+            id="open-published-process"
+            class="btn primary"
+            navigate={~p"/o/#{@current_scope.organization.slug}/processos/#{@draft.workflow_id}"}
+          >Abrir processo publicado</.link>
+          <p
+            :if={@draft.published_version_id && !@published_workspace?}
+            id="published-process-handoff"
+          >
+            A equipe com acesso pode abrir o processo em Processos.
+          </p>
+          <p :if={@draft.published_version_id} id="published-requesters">
+            Papéis configurados para iniciar registros: {Enum.map_join(
+              Enum.filter(
+                @draft.definition["role_requirements"],
+                &(&1["key"] in @draft.definition["creation"]["roles"])
+              ),
+              ", ",
+              & &1["label"]
+            )}.
           </p>
           <button
             id="publish-template"

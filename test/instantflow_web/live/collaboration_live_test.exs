@@ -29,7 +29,7 @@ defmodule InstantflowWeb.CollaborationLiveTest do
     assert has_element?(first, "#section-form-notes input[value='Meu outro rascunho']")
     first |> element("#conflict-notes button", "Revisar alterações") |> render_click()
     assert has_element?(first, "#comparison-notes dd", "Versão remota")
-    first |> element("#comparison-notes button") |> render_click()
+    first |> element("#reapply-notes") |> render_click()
     refute has_element?(first, "#conflict-notes")
 
     first
@@ -44,6 +44,42 @@ defmodule InstantflowWeb.CollaborationLiveTest do
     assert Enum.find(data.sections, &(&1.key == "request")).values == values()
     refute has_element?(first, "#case-pending-forms")
     assert has_element?(first, "#section-status-notes", "Sem alterações locais")
+  end
+
+  test "a reviewer keeps a colleague's value alongside their own draft before saving the whole form",
+       %{conn: conn} do
+    f = collaborative_fixture()
+    id = create_ticket(f)
+    assert {:ok, _} = save(f.requester, id, values())
+    path = ~p"/o/horizonte/solicitacoes/#{id}"
+    {:ok, local, _} = live(login(conn, f.requester), path)
+    {:ok, peer, _} = live(login(conn, f.reviewer), path)
+
+    local
+    |> form("#section-form-request", section: %{justification: "Minha justificativa"})
+    |> render_change()
+
+    peer
+    |> form("#section-form-request", section: %{summary: "Local atualizado"})
+    |> render_submit()
+
+    notify(id)
+    local |> element("#conflict-request button[phx-click=compare]") |> render_click()
+    assert has_element?(local, "#comparison-request-summary dd", "Local atualizado")
+    assert has_element?(local, "#comparison-request-summary dd", values()["summary"])
+    assert has_element?(local, "#comparison-request-justification dd", "Minha justificativa")
+    local |> element("#keep-saved-request-summary") |> render_click()
+    assert has_element?(local, "#comparison-request-summary dt", "Valor mantido")
+    refute has_element?(local, "#keep-saved-request-summary")
+    local |> element("#reapply-request") |> render_click()
+    local |> form("#section-form-request") |> render_submit()
+
+    assert {:ok, data} = WorkflowRuntime.get(f.requester, id)
+
+    assert Enum.find(data.sections, &(&1.key == "request")).values == %{
+             "summary" => "Local atualizado",
+             "justification" => "Minha justificativa"
+           }
   end
 
   test "revoking a section grant clears its protected draft without losing other authorized drafts",

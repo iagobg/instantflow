@@ -8,6 +8,12 @@ defmodule Instantflow.Collaboration.Presence do
   alias Instantflow.WorkflowRuntime.{AccessFacts, Policy, Ticket}
   @peer_batch_size 250
   @publication_interval 15
+  @idle_timeout_seconds 45
+
+  def idle_timeout_ms, do: :timer.seconds(@idle_timeout_seconds)
+
+  def stop_editing(scope, ticket_id),
+    do: untrack(self(), topic(scope.organization_id, ticket_id), to_string(scope.id))
 
   def heartbeat(scope, ticket_id, section) do
     case project(scope, ticket_id, section) do
@@ -15,7 +21,7 @@ defmodule Instantflow.Collaboration.Presence do
         {:ok, projection}
 
       error ->
-        untrack(self(), topic(scope.organization_id, ticket_id), to_string(scope.id))
+        stop_editing(scope, ticket_id)
         error
     end
   end
@@ -116,7 +122,7 @@ defmodule Instantflow.Collaboration.Presence do
   end
 
   defp authorized_editors(scope, ticket, version, visible) do
-    cutoff = System.system_time(:second) - 45
+    cutoff = System.system_time(:second) - @idle_timeout_seconds
 
     metas =
       topic(scope.organization_id, ticket.id)

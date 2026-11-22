@@ -25,6 +25,13 @@ defmodule InstantflowWeb.ProcessesLive do
        )
        |> load()}
 
+  def handle_event("clear-discovery", _, socket) do
+    {:noreply,
+     socket
+     |> assign(discovery_filters: %{}, discovery_form: to_form(%{}, as: :discovery))
+     |> load()}
+  end
+
   def handle_event("entry-page", %{"kind" => kind, "page" => page}, socket)
       when kind in ~w(participant inbox),
       do:
@@ -55,7 +62,10 @@ defmodule InstantflowWeb.ProcessesLive do
         %{"page" => socket.assigns.entry_pages["participant"]}
       )
 
+    query = socket.assigns.discovery_filters["query"]
+
     socket
+    |> assign(:searching?, is_binary(query) and String.trim(query) != "")
     |> assign(:discovery, Map.delete(discovered, :rows))
     |> assign(
       entry_discovery: %{
@@ -102,9 +112,24 @@ defmodule InstantflowWeb.ProcessesLive do
         info={@discovery}
         label="processo(s)"
       />
-      <p :if={@empty?} id="processes-empty" class="card">
-        Nenhum processo disponível. Crie um modelo, revise os acessos e publique para começar.
-      </p>
+      <%= cond do %>
+        <% @discovery.total == 0 and @searching? -> %>
+          <div id="process-search-empty" class="card">
+            <p>Nenhum processo encontrado para essa busca.</p>
+            <button type="button" id="clear-process-search" class="btn" phx-click="clear-discovery">
+              Limpar busca
+            </button>
+          </div>
+        <% @empty? -> %>
+          <p id="processes-empty" class="card">
+            <%= if @current_scope.role == "admin" do %>
+              Crie um modelo, revise os acessos e publique o primeiro processo da organização.
+            <% else %>
+              Ainda não há processos disponíveis para você. Se esperava um acesso, fale com a equipe responsável.
+            <% end %>
+          </p>
+        <% true -> %>
+      <% end %>
       <.pagination
         :if={@entry_discovery.inbox.total > 0}
         id="inbox-discovery"
@@ -133,6 +158,19 @@ defmodule InstantflowWeb.ProcessesLive do
           >Abrir processo</.link>
         </section>
       </div>
+      <h2
+        :if={@entry_discovery.participant.total > 0 or @current_scope.role in ~w(external parent)}
+        id="participations-heading"
+        tabindex="-1"
+      >
+        Minhas participações
+      </h2>
+      <p
+        :if={@entry_discovery.participant.total == 0 and @current_scope.role in ~w(external parent)}
+        id="participations-empty"
+      >
+        Nenhum registro compartilhado com você no momento.
+      </p>
       <.pagination
         :if={@entry_discovery.participant.total > 0}
         id="participant-discovery"

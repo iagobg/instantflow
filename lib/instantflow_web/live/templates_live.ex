@@ -21,10 +21,13 @@ defmodule InstantflowWeb.TemplatesLive do
 
   def handle_event("new", %{"workflow" => p}, socket) do
     open_result(
-      socket,
+      assign(socket, :new_form, to_form(p, as: :workflow)),
       Templates.new(socket.assigns.current_scope, p["key"], p["name"], p["type"] || "form")
     )
   end
+
+  def handle_event("prepare-workflow", %{"workflow" => params}, socket),
+    do: {:noreply, assign(socket, :new_form, to_form(params, as: :workflow))}
 
   def handle_event("clone", %{"id" => id}, socket) do
     open_result(socket, Templates.clone(socket.assigns.current_scope, integer(id)))
@@ -96,6 +99,7 @@ defmodule InstantflowWeb.TemplatesLive do
   def integer(_), do: -1
 
   def message({:invalid_definition, errors}), do: Enum.join(errors, " ")
+  def message(:name_required), do: "Informe o nome do processo."
 
   def message(:invalid_json),
     do: "JSON inválido, com chaves duplicadas ou acima dos limites de 1 MiB e 20 níveis."
@@ -167,7 +171,14 @@ defmodule InstantflowWeb.TemplatesLive do
           <h2>Criar um processo</h2><p>
             Escolha uma estrutura inicial. Os exemplos são copiáveis e só aparecem na organização após publicação.
           </p>
-          <.form for={@new_form} id="new-workflow-form" phx-submit="new">
+          <.form for={@new_form} id="new-workflow-form" phx-change="prepare-workflow" phx-submit="new">
+            <.input
+              field={@new_form[:name]}
+              label="Nome do processo"
+              required
+              maxlength="200"
+              phx-debounce="blur"
+            />
             <.input
               field={@new_form[:type]}
               type="select"
@@ -182,14 +193,20 @@ defmodule InstantflowWeb.TemplatesLive do
                 {"Viagem com aprovações (exemplo)", "field_trip"}
               ]}
             />
-            <.input
-              field={@new_form[:key]}
-              label="Chave do modelo"
-              required
-              pattern="[a-z][a-z0-9_]{0,63}"
-              maxlength="64"
-            />
-            <.input field={@new_form[:name]} label="Nome" required maxlength="200" />
+            <details id="workflow-key-settings">
+              <summary>Identificador técnico (opcional)</summary>
+              <p>
+                O identificador é gerado a partir do nome. Se já estiver em uso, será acrescentado um sufixo.
+              </p>
+              <.input
+                field={@new_form[:key]}
+                label="Escolher outro identificador"
+                placeholder={Templates.suggested_key(@new_form[:name].value)}
+                pattern="[a-z][a-z0-9_]{0,63}"
+                maxlength="64"
+                phx-debounce="blur"
+              />
+            </details>
             <button id="new-workflow" class="btn primary" phx-disable-with="Criando…">Criar rascunho</button>
           </.form>
         </section>

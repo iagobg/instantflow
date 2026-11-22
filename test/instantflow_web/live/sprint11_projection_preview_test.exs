@@ -36,6 +36,8 @@ defmodule InstantflowWeb.Sprint11ProjectionPreviewTest do
     {:ok, page, _} =
       live(login(build_conn(), f.requester), "/o/horizonte/processos/#{v.workflow_id}")
 
+    assert has_element?(page, "#open-process-record-#{id}", String.duplicate("α", 80) <> "…")
+    page |> element("#record_presentations-wide") |> render_click()
     assert has_element?(page, "#process-record-preview-note")
     assert has_element?(page, "#process-records dd", String.duplicate("α", 80) <> "…")
     refute has_element?(page, "#process-records dd", "FULL_DETAIL_END")

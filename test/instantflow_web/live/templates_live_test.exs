@@ -1,10 +1,68 @@
 defmodule InstantflowWeb.TemplatesLiveTest do
   use InstantflowWeb.ConnCase, async: true
+  import Ecto.Query, only: [from: 2]
   import Phoenix.LiveViewTest
   import Instantflow.IdentityFixtures
   import Instantflow.WorkflowFixtures
   alias Instantflow.{Repo, WorkflowCatalog.Templates}
   alias Instantflow.WorkflowCatalog.{Draft, Version}
+
+  test "a process name suggests a key and duplicate names create independent drafts", %{
+    conn: conn
+  } do
+    conn = login(conn, staff_fixture())
+    {:ok, list, _} = live(conn, ~p"/o/horizonte/modelos")
+    list |> form("#new-workflow-form", workflow: %{name: "   "}) |> render_submit()
+    assert has_element?(list, "#flash-error", "Informe o nome do processo")
+    assert Repo.aggregate(Draft, :count) == 0
+    params = %{workflow: %{name: "Aprovação de férias"}}
+    list |> form("#new-workflow-form", params) |> render_change()
+    assert has_element?(list, "#workflow_key[placeholder=aprovacao_de_ferias]")
+    refute has_element?(list, "#workflow_key[required]")
+    list |> form("#new-workflow-form", params) |> render_submit()
+    first = Repo.one!(Draft)
+    assert first.definition["template_key"] == "aprovacao_de_ferias"
+    assert_redirect(list, ~p"/o/horizonte/modelos/#{first.id}")
+
+    {:ok, list, _} = live(conn, ~p"/o/horizonte/modelos")
+
+    list
+    |> form("#new-workflow-form",
+      workflow: %{name: "Segundo", key: first.definition["template_key"]}
+    )
+    |> render_submit()
+
+    assert has_element?(list, "#flash-error", "Esta chave já existe")
+    assert has_element?(list, "#workflow_name[value='Segundo']")
+
+    list
+    |> form("#new-workflow-form", workflow: %{name: "Aprovação de férias", key: ""})
+    |> render_submit()
+
+    second = Repo.one!(from d in Draft, where: d.id != ^first.id)
+    assert_redirect(list, ~p"/o/horizonte/modelos/#{second.id}")
+    assert second.workflow_id != first.workflow_id
+    assert second.definition["template_key"] =~ ~r/^aprovacao_de_ferias_[a-f0-9]{8}$/
+    assert Repo.preload(second, :workflow).workflow.key == second.definition["template_key"]
+  end
+
+  test "a publisher without workspace access gets a handoff to the requester role", %{conn: conn} do
+    admin = staff_fixture()
+    {:ok, draft} = Templates.new(admin, nil, "Triagem", "form")
+
+    bindings = %{
+      "roles" => %{"requester" => ["teacher"], "reviewer" => ["staff"]},
+      "departments" => %{"responsible" => admin.department_id}
+    }
+
+    {:ok, ready} = Templates.save(admin, draft.id, draft.revision, draft.definition, bindings)
+    {:ok, version} = Templates.publish(admin, draft.id, ready.revision)
+    {:ok, editor, _} = live(login(conn, admin), ~p"/o/horizonte/modelos/#{draft.id}")
+    refute has_element?(editor, "#open-published-process")
+    assert has_element?(editor, "#published-process-handoff")
+    assert has_element?(editor, "#published-requesters", "Solicitante")
+    assert version.workflow_id == draft.workflow_id
+  end
 
   test "saving one form preserves independent pending forms and blocks publication", %{conn: conn} do
     f = workflow_fixture()
@@ -171,11 +229,26 @@ defmodule InstantflowWeb.TemplatesLiveTest do
     editor |> element("#publish-template") |> render_click()
     editor |> element("#confirm-publish-template") |> render_click()
     assert Repo.aggregate(Version, :count) == 1
+
+    assert has_element?(
+             editor,
+             "#open-published-process[href='/o/horizonte/processos/#{draft.workflow_id}']"
+           )
+
+    assert has_element?(editor, "#published-requesters", "Solicitante")
     refute has_element?(editor, "#flash-error")
     assert has_element?(editor, "#save-template-item[disabled]")
     editor |> element("#export-draft") |> render_click()
     assert has_element?(editor, "#draft-export-preview")
     assert has_element?(editor, "#download-draft[download='modelo-rascunho.json']")
+
+    assert {:ok, workspace, _html} =
+             editor
+             |> element("#open-published-process")
+             |> render_click()
+             |> follow_redirect(conn, ~p"/o/horizonte/processos/#{draft.workflow_id}")
+
+    assert has_element?(workspace, "#process-view-navigation")
   end
 
   test "stage ordering persists into publication and rejects stale or published edits", %{

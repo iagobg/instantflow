@@ -8,54 +8,39 @@ defmodule InstantflowWeb.HomeLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} navigation={@workspace_navigation}>
       <div class="page-heading">
         <div>
-          <p class="eyebrow">SEU ESPAÇO DE TRABALHO</p><h1>Visão geral</h1><p>
-            Olá, {@current_scope.user.name}. Tudo começa com uma equipe conectada.
-          </p>
-        </div><span class="badge">✓ Ambiente disponível</span>
+          <p class="eyebrow">{@current_scope.organization.name}</p>
+          <h1>Visão geral</h1>
+          <p>Olá, {@current_scope.user.name}.</p>
+        </div>
       </div>
-      <section class="welcome-panel" aria-labelledby="welcome-title">
-        <div>
-          <span class="badge sim">◇ Ambiente de demonstração</span><h2 id="welcome-title">
-            Menos caminhos soltos.<br />Mais trabalho em fluxo.
-          </h2><p>
-            Um lugar para organizar solicitações, conectar departamentos e acompanhar cada decisão da sua organização.
-          </p><.link
-            :if={@current_scope.role == "admin"}
-            navigate={~p"/o/#{@current_scope.organization.slug}/equipe"}
+      <section class="card" aria-labelledby="welcome-title">
+        <%= if @current_scope.role in ["external", "parent"] do %>
+          <h2 id="welcome-title">Minhas participações</h2>
+          <p>Acompanhe os registros compartilhados com você e envie as correções solicitadas.</p>
+          <.link
+            id="home-participation"
+            navigate={~p"/o/#{@current_scope.organization.slug}/processos#participations-heading"}
             class="btn primary"
-          >Organizar equipe <.icon name="hero-arrow-right" /></.link>
-        </div>
-        <div class="flow-illustration" aria-hidden="true">
-          <span>01 · Solicitar</span><i></i><span>02 · Colaborar</span><i></i><span>03 · Concluir</span>
-        </div>
-      </section>
-      <div class="foundation-grid">
-        <section class="card">
-          <.icon name="hero-building-office" /><p class="eyebrow">ORGANIZAÇÃO</p><h2>
-            {@current_scope.organization.name}
-          </h2><p>Seus processos, pessoas e responsabilidades em um ambiente compartilhado.</p><span class="badge">✓ Organização configurada</span>
-        </section>
-        <section class="card">
-          <.icon name="hero-users" /><p class="eyebrow">SEU DEPARTAMENTO</p><h2>
-            {@current_scope.department.name}
-          </h2><p>
-            Seu perfil: {if @current_scope.role == "admin", do: "Administrador", else: "Colaborador"}.
-          </p><span class="badge">✓ Acesso por convite</span>
-        </section>
-        <section class="card">
-          <.icon name="hero-squares-2x2" /><p class="eyebrow">TRABALHO EM FLUXO</p><h2>
-            Fluxos de trabalho
-          </h2><p>
-            Abra os processos configurados pela organização e acompanhe seus atendimentos e registros.
-          </p><.link navigate={~p"/o/#{@current_scope.organization.slug}/processos"} class="badge">→ Abrir processos</.link>
-        </section>
-      </div>
-      <section class="note">
-        <.icon name="hero-information-circle" /><div>
-          <strong>Uma base pronta para crescer</strong><p>
-            Crie processos a partir de uma estrutura inicial ou adapte um exemplo. Somente os modelos publicados entram no seu espaço de trabalho.
-          </p>
-        </div>
+          >Abrir minhas participações <.icon name="hero-arrow-right" /></.link>
+        <% else %>
+          <h2 id="welcome-title">Processos da organização</h2>
+          <p>Abra um processo para consultar os registros e as ações disponíveis para você.</p>
+          <.link
+            id="home-processes"
+            navigate={~p"/o/#{@current_scope.organization.slug}/processos"}
+            class="btn primary"
+          >
+            Abrir processos <.icon name="hero-arrow-right" />
+          </.link>
+          <.link
+            :if={@current_scope.role == "admin"}
+            id="home-templates"
+            navigate={~p"/o/#{@current_scope.organization.slug}/modelos"}
+            class="btn"
+          >
+            Criar ou adaptar um processo
+          </.link>
+        <% end %>
       </section>
     </Layouts.app>
     """

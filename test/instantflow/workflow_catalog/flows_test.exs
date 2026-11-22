@@ -17,6 +17,7 @@ defmodule Instantflow.WorkflowCatalog.FlowsTest do
         end)
       end)
 
+    definition = put_in(definition, ["views", Access.at(0), "type"], "board")
     {:ok, version} = WorkflowCatalog.publish(f.admin, definition, f.bindings, 1)
     id = create_ticket(%{f | version: version})
     assert {:ok, overview} = Flows.get(f.requester, version.workflow_id)
@@ -33,6 +34,15 @@ defmodule Instantflow.WorkflowCatalog.FlowsTest do
            )
 
     refute Enum.any?(overview.definition["transitions"], &(&1["key"] == "approve"))
+
+    assert {:ok, board} =
+             Flows.get(f.requester, version.workflow_id, {:board, "requests", version.id})
+
+    assert board.definition == overview.definition
+
+    assert {:error, :not_found} =
+             Flows.get(f.requester, version.workflow_id, {:board, "other", version.id})
+
     refute Map.has_key?(overview, :bindings)
     assert {:ok, requester} = Flows.get(f.requester, version.workflow_id, id)
     refute Enum.any?(requester.definition["transitions"], &(&1["key"] == "approve"))

@@ -24,16 +24,18 @@ import {Socket} from "phoenix"
 import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/instantflow"
 import topbar from "../vendor/topbar"
-import {Collaboration} from "./collaboration"
+import {Collaboration, WorkspaceConnection, guardWorkspaceCommands} from "./collaboration"
 import {ProductPicker} from "./product_picker"
 import {OperationsPrint} from "./operations_print"
 import {WorkflowGraph} from "./workflow_graph"
+import {BoardFocus} from "./board_focus"
+import {BoardReceipt} from "./board_actions"
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken},
-  hooks: {...colocatedHooks, Collaboration, WorkflowGraph, OperationsPrint, ProductPicker},
+  hooks: {...colocatedHooks, BoardFocus, BoardReceipt, Collaboration, WorkspaceConnection, WorkflowGraph, OperationsPrint, ProductPicker},
 })
 
 // Show progress bar on live navigation and form submits
@@ -41,7 +43,21 @@ topbar.config({barColors: {0: "#6128CC"}, shadowColor: "rgba(0, 0, 0, .3)"})
 window.addEventListener("phx:page-loading-start", _info => topbar.show(300))
 window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
 
+// LiveView restores the submitter's focus after applying the server's patch.
+window.addEventListener("phx:push:record-filters", ({target, detail}) => {
+  if (!target.matches("#process-record-filters.board-filter-form")) return
+  const stage = target.elements.namedItem("record_filter[stage]").value
+  if (!stage) return
+
+  detail.loadingComplete.then(() => requestAnimationFrame(() => {
+    if (target.contains(document.activeElement) || document.activeElement === document.body) {
+      document.getElementById(`board-selected-${stage}`)?.focus()
+    }
+  }))
+})
+
 // connect if there are any LiveViews on the page
+guardWorkspaceCommands(liveSocket)
 liveSocket.connect()
 
 // expose liveSocket on window for web console debug logs and latency simulation:

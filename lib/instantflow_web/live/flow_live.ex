@@ -18,7 +18,7 @@ defmodule InstantflowWeb.FlowLive do
        page_title: "Fluxo publicado",
        flow: nil,
        workflow_id: nil,
-       ticket_id: nil,
+       flow_target: nil,
        subscribed_ticket_id: nil,
        graph_focus: nil
      )
@@ -29,17 +29,31 @@ defmodule InstantflowWeb.FlowLive do
   end
 
   def handle_params(params, _, socket) do
+    target =
+      case socket.assigns.live_action do
+        :index -> nil
+        :show -> integer(params["id"]) || :invalid
+        :board -> {:board, params["board"], integer(params["version"])}
+      end
+
     {:noreply,
      socket
      |> assign(
        workflow_id: integer(params["workflow_id"]),
-       record_navigation: InstantflowWeb.RecordNavigation.context(params["context"]),
-       ticket_id: integer(params["id"]),
-       invalid_ticket?: Map.has_key?(params, "id") and is_nil(integer(params["id"])),
-       graph_focus: nil
+       record_navigation: return_context(params, target),
+       flow_target: target,
+       graph_focus: if(socket.assigns.live_action == :board, do: params["stage"])
      )
      |> load()}
   end
+
+  defp return_context(params, {:board, key, pin}) do
+    context = InstantflowWeb.RecordNavigation.context(params["context"])
+    filters = Map.put(context["filters"] || %{}, "version_id", to_string(pin))
+    Map.merge(context, %{"view" => key, "filters" => filters})
+  end
+
+  defp return_context(params, _), do: InstantflowWeb.RecordNavigation.context(params["context"])
 
   def handle_event("graph-overview", _, socket) do
     handle_event("focus-stage", %{"graph" => %{"stage" => ""}}, socket)
@@ -65,19 +79,18 @@ defmodule InstantflowWeb.FlowLive do
 
   def handle_info({:ticket_changed, organization_id, id}, socket) do
     if organization_id == socket.assigns.current_scope.organization_id and
-         id == socket.assigns.ticket_id, do: {:noreply, load(socket)}, else: {:noreply, socket}
+         id == socket.assigns.subscribed_ticket_id,
+       do: {:noreply, load(socket)},
+       else: {:noreply, socket}
   end
 
   defp load(socket) do
     result =
-      if socket.assigns.invalid_ticket?,
-        do: {:error, :not_found},
-        else:
-          Flows.get(
-            socket.assigns.current_scope,
-            socket.assigns.workflow_id,
-            socket.assigns.ticket_id
-          )
+      Flows.get(
+        socket.assigns.current_scope,
+        socket.assigns.workflow_id,
+        socket.assigns.flow_target
+      )
 
     case result do
       {:ok, flow} ->
@@ -223,7 +236,10 @@ defmodule InstantflowWeb.FlowLive do
             <p :if={@flow.ticket_id} id="flow-pin-context">
               Regras fixadas no registro #{@flow.ticket_id}. Alterações no modelo não modificam este fluxo.
             </p>
-            <p :if={!@flow.ticket_id} id="flow-current-context">
+            <p :if={@live_action == :board} id="flow-board-context">
+              Caminhos da publicação selecionada no quadro.
+            </p>
+            <p :if={@live_action == :index} id="flow-current-context">
               Visão da publicação mais recente. Abra um registro para consultar sua versão e etapa atual.
             </p>
           </div>

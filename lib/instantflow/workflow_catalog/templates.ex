@@ -36,9 +36,14 @@ defmodule Instantflow.WorkflowCatalog.Templates do
 
   def new(actor, key, name, type \\ "form") do
     authorized(actor, fn a ->
+      name = if is_binary(name), do: String.trim(name), else: name
+      if name in ["", nil], do: Repo.rollback(:name_required)
+      automatic? = key in [nil, ""]
+      key = if automatic?, do: suggested_key(name), else: key
       definition = starter(key, name, type)
       validate!(definition, :complete)
-      workflow = new_workflow!(a, definition)
+      workflow = new_workflow!(a, definition, automatic?)
+      definition = Map.put(definition, "template_key", workflow.key)
 
       bindings =
         if Instantflow.WorkflowCatalog.Workspaces.operational?(definition),
@@ -51,6 +56,25 @@ defmodule Instantflow.WorkflowCatalog.Templates do
       insert_draft!(a, workflow, definition, nil, nil, "created", bindings)
     end)
   end
+
+  def suggested_key(name) when is_binary(name) do
+    slug =
+      name
+      |> String.slice(0, 200)
+      |> String.normalize(:nfd)
+      |> String.replace(~r/\p{Mn}+/u, "")
+      |> String.downcase()
+      |> String.replace(~r/[^a-z0-9]+/, "_")
+      |> String.trim("_")
+
+    case slug do
+      "" -> "processo"
+      <<digit, _::binary>> when digit in ?0..?9 -> String.slice("processo_" <> slug, 0, 64)
+      _ -> String.slice(slug, 0, 64)
+    end
+  end
+
+  def suggested_key(_), do: "processo"
 
   def clone(actor, version_id) do
     authorized(actor, fn a ->
@@ -310,17 +334,25 @@ defmodule Instantflow.WorkflowCatalog.Templates do
     end
   end
 
-  defp new_workflow!(a, definition) do
+  defp new_workflow!(a, definition, automatic? \\ false) do
     Repo.query!("SELECT pg_advisory_xact_lock($1)", [a.organization_id])
-
-    if Repo.exists?(from w in Workflow, where: w.key == ^definition["template_key"]),
-      do: Repo.rollback(:key_taken)
+    base = definition["template_key"]
 
     Repo.insert!(%Workflow{
       organization_id: a.organization_id,
-      key: definition["template_key"],
+      key: available_key!(base, base, automatic?),
       name: definition["name"]
     })
+  end
+
+  defp available_key!(base, candidate, automatic?) do
+    if Repo.exists?(from w in Workflow, where: w.key == ^candidate) do
+      unless automatic?, do: Repo.rollback(:key_taken)
+      suffix = binary_part(Ecto.UUID.generate(), 0, 8)
+      available_key!(base, String.slice(base, 0, 55) <> "_" <> suffix, true)
+    else
+      candidate
+    end
   end
 
   defp insert_draft!(

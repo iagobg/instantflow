@@ -17,7 +17,7 @@ defmodule InstantflowWeb.Layouts do
           class="brand"
           aria-label="InstantFlow, início"
         ><.logo /></.link>
-        <div class="organization-label">
+        <div id="workspace-organization" class="organization-label">
           <span class="org-avatar">{@current_scope.organization.name
           |> String.split()
           |> Enum.take(2)
@@ -25,52 +25,62 @@ defmodule InstantflowWeb.Layouts do
             <strong>{@current_scope.organization.name}</strong><small>Espaço da organização</small>
           </div>
         </div>
-        <p class="nav-label">ESPAÇO DE TRABALHO</p>
-        <.link
-          id="switch-organization"
-          href={~p"/organizacoes"}
-          class="nav-link"
-          data-confirm={
-            if @unsaved,
-              do: "Há alterações não salvas. Deseja descartá-las e selecionar outra organização?"
-          }
-        >Trocar organização</.link>
-        <nav aria-label="Navegação principal">
+        <button
+          id="workspace-menu-toggle"
+          class="btn mobile-menu-toggle"
+          type="button"
+          aria-controls="workspace-menu"
+          aria-expanded="false"
+          phx-click={JS.toggle_attribute({"aria-expanded", "false", "true"})}
+        ><.icon name="hero-bars-3" /> Menu</button>
+        <div id="workspace-menu">
+          <p class="nav-label">ESPAÇO DE TRABALHO</p>
           <.link
-            id="processes-link"
-            navigate={~p"/o/#{@current_scope.organization.slug}/processos"}
+            id="switch-organization"
+            href={~p"/organizacoes"}
             class="nav-link"
-          ><.icon name="hero-squares-2x2" />Processos</.link>
-          <.link
-            :for={process <- @navigation}
-            id={"process-link-#{process.id}"}
-            navigate={~p"/o/#{@current_scope.organization.slug}/processos/#{process.id}"}
-            class="nav-link"
-          ><.icon name="hero-squares-2x2" />{process.label}</.link>
-          <.link
-            :if={@current_scope.role == "admin"}
-            id="workflow-templates-link"
-            navigate={~p"/o/#{@current_scope.organization.slug}/modelos"}
-            class="nav-link"
-          ><.icon name="hero-share" />Modelos de fluxo</.link>
-          <.link
-            :if={
-              Instantflow.Access.role?(
-                @current_scope,
-                ~w(python_author python_reviewer python_binder python_source)
-              )
+            data-confirm={
+              if @unsaved,
+                do: "Há alterações não salvas. Deseja descartá-las e selecionar outra organização?"
             }
-            id="calculations-link"
-            navigate={~p"/o/#{@current_scope.organization.slug}/calculos"}
-            class="nav-link"
-          ><.icon name="hero-squares-2x2" />Cálculos Python</.link>
+          >Trocar organização</.link>
+          <nav aria-label="Navegação principal">
+            <.link
+              id="processes-link"
+              navigate={~p"/o/#{@current_scope.organization.slug}/processos"}
+              class="nav-link"
+            ><.icon name="hero-squares-2x2" />Processos</.link>
+            <.link
+              :for={process <- @navigation}
+              id={"process-link-#{process.id}"}
+              navigate={~p"/o/#{@current_scope.organization.slug}/processos/#{process.id}"}
+              class="nav-link"
+            ><.icon name="hero-squares-2x2" />{process.label}</.link>
+            <.link
+              :if={@current_scope.role == "admin"}
+              id="workflow-templates-link"
+              navigate={~p"/o/#{@current_scope.organization.slug}/modelos"}
+              class="nav-link"
+            ><.icon name="hero-share" />Modelos de fluxo</.link>
+            <.link
+              :if={
+                Instantflow.Access.role?(
+                  @current_scope,
+                  ~w(python_author python_reviewer python_binder python_source)
+                )
+              }
+              id="calculations-link"
+              navigate={~p"/o/#{@current_scope.organization.slug}/calculos"}
+              class="nav-link"
+            ><.icon name="hero-squares-2x2" />Cálculos Python</.link>
 
-          <.link navigate={~p"/o/#{@current_scope.organization.slug}"} class="nav-link"><.icon name="hero-squares-2x2" />Visão geral</.link><.link
-            :if={@current_scope.role == "admin"}
-            navigate={~p"/o/#{@current_scope.organization.slug}/equipe"}
-            class="nav-link"
-          ><.icon name="hero-users" />Equipe e convites</.link>
-        </nav>
+            <.link navigate={~p"/o/#{@current_scope.organization.slug}"} class="nav-link"><.icon name="hero-squares-2x2" />Visão geral</.link><.link
+              :if={@current_scope.role == "admin"}
+              navigate={~p"/o/#{@current_scope.organization.slug}/equipe"}
+              class="nav-link"
+            ><.icon name="hero-users" />Equipe e convites</.link>
+          </nav>
+        </div>
         <div class="sidebar-foot">
           <span class="badge sim">◇ Demonstração</span><p>
             Dados fictícios.<br />Integrações simuladas.
@@ -82,6 +92,21 @@ defmodule InstantflowWeb.Layouts do
           <span>{if @current_scope,
             do: @current_scope.department.name,
             else: "Sua organização, em fluxo"}</span><div class="topbar-actions">
+            <span
+              :if={@current_scope}
+              id="workspace-connection"
+              role="status"
+              aria-atomic="true"
+              phx-hook="WorkspaceConnection"
+              phx-update="ignore"
+            >
+              <span class="connection-initial">Conectando…</span>
+              <span class="connection-unavailable">
+                Sem conexão<span class="connection-detail"> · ações indisponíveis</span>
+              </span>
+              <span class="connection-online">Ao vivo</span>
+              <span class="connection-checking">Conferindo alterações…</span>
+            </span>
             <button
               id="theme-toggle"
               type="button"
@@ -144,14 +169,6 @@ defmodule InstantflowWeb.Layouts do
         class="flash error"
       >
         {message}
-      </p><p
-        id="connection-error"
-        class="flash error"
-        hidden
-        phx-disconnected={JS.remove_attribute("hidden", to: "#connection-error")}
-        phx-connected={JS.set_attribute({"hidden", ""}, to: "#connection-error")}
-      >
-        Conexão interrompida. Tentando reconectar…
       </p>
     </div>
     """

@@ -17,7 +17,9 @@ defmodule InstantflowWeb.ProcessLive do
   ]
 
   alias Instantflow.{Operations, WorkflowCatalog, WorkflowRuntime}
+  alias Instantflow.WorkflowRuntime.ProcessBoardSearch
   alias Instantflow.WorkflowCatalog.{Workspaces, Views}
+  alias Instantflow.WorkflowRuntime.BoardVersions
 
   def mount(_, _, socket) do
     if connected?(socket),
@@ -54,9 +56,13 @@ defmodule InstantflowWeb.ProcessLive do
        product_search_form: to_form(%{}, as: :browse),
        resource_search_form: to_form(%{}, as: :browse),
        record_filters: %{},
+       ticket_search: "",
+       search_page: 1,
        record_view: nil,
        stage_board: Instantflow.WorkflowRuntime.StageBoards.empty(),
        board_columns: [],
+       board_review: nil,
+       board_action_ids: MapSet.new(),
        record_view_page: 1,
        finance_account_form: to_form(%{}, as: :finance_account),
        finance_allocation_form: to_form(%{}, as: :finance_allocation),
@@ -110,8 +116,8 @@ defmodule InstantflowWeb.ProcessLive do
            to: ~p"/o/#{socket.assigns.current_scope.organization.slug}/processos"
          )}
 
-      version ->
-        pages = Workspaces.pages(version.definition)
+      {version, access} = source ->
+        pages = process_pages(socket.assigns.current_scope, version, access)
 
         page =
           Enum.find(pages, &(&1["key"] == params["page_key"])) ||
@@ -140,6 +146,8 @@ defmodule InstantflowWeb.ProcessLive do
                record_view: context["view"] || params["view"],
                record_view_page: context["view_page"] || 1,
                record_filters: context["filters"] || %{},
+               ticket_search: String.trim(context["ticket_search"] || "") |> String.slice(0, 100),
+               search_page: number(context["search_page"]) || 1,
                cart:
                  if(socket.assigns.workflow_id == workflow_id and socket.assigns.visit_id == id,
                    do: socket.assigns.cart,
@@ -151,7 +159,24 @@ defmodule InstantflowWeb.ProcessLive do
              |> then(fn state ->
                stream(state, :cart_items, Map.values(state.assigns.cart), reset: true)
              end)
-             |> load(version)}
+             |> load(source, pages)
+             |> focus_ticket(context["focus_ticket"])}
+
+          access == :record_history ->
+            context =
+              context
+              |> Map.put_new("view", params["view"])
+              |> Map.put("page_key", BoardVersions.default_key())
+
+            {:noreply,
+             push_navigate(socket,
+               to:
+                 InstantflowWeb.RecordNavigation.process_path(
+                   socket.assigns.current_scope,
+                   workflow_id,
+                   context
+                 )
+             )}
 
           true ->
             {:noreply,
@@ -161,6 +186,18 @@ defmodule InstantflowWeb.ProcessLive do
              )}
         end
     end
+  end
+
+  def handle_event(event, params, socket)
+      when event in ~w(board-review board-targets board-review-change board-confirm board-cancel board-refresh-review board-receipt) do
+    InstantflowWeb.ProcessBoardReview.handle(event, params, socket, &load/1)
+  end
+
+  # A record-only landing cannot run the separate service or finance commands.
+  # A pinned service URL reauthorizes the named visit through Operations.
+  def handle_event(event, _, %{assigns: %{record_history_only?: true}} = socket)
+      when event not in ~w(record-view-page record-presentation record-filters ticket-search ticket-search-page clear-ticket-search locate-ticket board-card-page board-columns-page board-versions-page record-page heartbeat reconcile) do
+    {:noreply, socket}
   end
 
   def handle_event("operational-filter", %{"kind" => kind, "browse" => params}, socket)
@@ -206,7 +243,9 @@ defmodule InstantflowWeb.ProcessLive do
 
   def handle_event("record-filters", %{"record_filter" => params}, socket) do
     previous = socket.assigns.stage_board.version
-    changed_view? = params["view"] != socket.assigns.record_view
+    view = params["view"]
+    current = socket.assigns.record_view
+    changed_view? = view != current
     changed_version? = previous && params["version_id"] != to_string(previous.id)
     filters = Map.take(params, ~w(query stage fields assigned_to version_id))
     filters = if changed_view?, do: Map.delete(filters, "version_id"), else: filters
@@ -222,10 +261,53 @@ defmodule InstantflowWeb.ProcessLive do
      socket
      |> assign(
        record_filters: filters,
-       record_view: params["view"],
+       record_view:
+         if(changed_version? && !changed_view?, do: BoardVersions.default_key(), else: view),
        record_form: to_form(filters, as: :record_filter)
      )
      |> navigate_records()}
+  end
+
+  def handle_event("ticket-search", %{"ticket_search" => %{"query" => query}}, socket)
+      when is_binary(query) do
+    {:noreply,
+     socket
+     |> assign(ticket_search: query |> String.trim() |> String.slice(0, 100), search_page: 1)
+     |> navigate_records()}
+  end
+
+  def handle_event("ticket-search-page", %{"page" => page}, socket) do
+    {:noreply, socket |> assign(:search_page, number(page) || 1) |> navigate_records()}
+  end
+
+  def handle_event("clear-ticket-search", _, socket) do
+    {:noreply, socket |> assign(ticket_search: "", search_page: 1) |> navigate_records()}
+  end
+
+  def handle_event("locate-ticket", %{"id" => id, "view" => view}, socket) do
+    with true <- socket.assigns.record_view_type == "board",
+         {:ok, target} <-
+           ProcessBoardSearch.locate(
+             socket.assigns.current_scope,
+             socket.assigns.workflow_id,
+             number(id),
+             view
+           ) do
+      filters = %{
+        "version_id" => to_string(target.version_id),
+        "stage" => target.stage,
+        "column_pages" => %{target.stage => to_string(target.card_page)}
+      }
+
+      {:noreply,
+       socket
+       |> assign(record_view: target.view, record_view_page: 1, record_filters: filters)
+       |> navigate_records(id)}
+    else
+      _ ->
+        {:noreply,
+         socket |> load() |> put_flash(:error, "Este registro já não está disponível no quadro.")}
+    end
   end
 
   def handle_event("board-card-page", params, socket) do
@@ -605,11 +687,19 @@ defmodule InstantflowWeb.ProcessLive do
     version && to_string(version.id) == value
   end
 
-  defp page_version(scope, workflow_id, nil),
-    do: Workspaces.get(scope, workflow_id) || Views.board_workspace(scope, workflow_id)
+  defp page_version(scope, workflow_id, nil) do
+    case Workspaces.get(scope, workflow_id) do
+      nil ->
+        if historical = Views.board_workspace(scope, workflow_id),
+          do: {historical, :record_history}
+
+      current ->
+        {current, :workspace}
+    end
+  end
 
   defp page_version(scope, workflow_id, session_id) do
-    Operations.version_for_visit(scope, session_id, workflow_id)
+    if pinned = Operations.version_for_visit(scope, session_id, workflow_id), do: {pinned, :visit}
   end
 
   defp load(socket) do
@@ -623,19 +713,43 @@ defmodule InstantflowWeb.ProcessLive do
     )
   end
 
-  defp load(socket, version) do
-    if version == nil do
+  defp board_page,
+    do: %{
+      "key" => BoardVersions.default_key(),
+      "label" => "Quadro de registros",
+      "blocks" => ["records"]
+    }
+
+  defp process_pages(_scope, _version, :record_history), do: [board_page()]
+
+  defp process_pages(scope, version, access) do
+    pages = Workspaces.pages(version.definition)
+
+    staff_records? =
+      Enum.any?(pages, &(!Map.has_key?(&1, "participant") && "records" in &1["blocks"]))
+
+    if access == :workspace && !staff_records? &&
+         BoardVersions.available?(scope, version.workflow_id),
+       do: pages ++ [board_page()],
+       else: pages
+  end
+
+  defp load(socket, source, pages \\ nil) do
+    if is_nil(source) do
       push_navigate(socket,
         to: ~p"/o/#{socket.assigns.current_scope.organization.slug}/processos"
       )
     else
-      page =
-        Enum.find(Workspaces.pages(version.definition), &(&1["key"] == socket.assigns.page_key)) ||
-          hd(Workspaces.pages(version.definition))
+      {version, access} = source
+      pages = pages || process_pages(socket.assigns.current_scope, version, access)
+      page = Enum.find(pages, &(&1["key"] == socket.assigns.page_key)) || hd(pages)
+
+      service? =
+        page["key"] != BoardVersions.default_key() &&
+          (access == :visit || Workspaces.operational?(version.definition))
 
       socket =
-        if is_nil(socket.assigns.date) and
-             (socket.assigns.visit_id || Workspaces.operational?(version.definition)) do
+        if is_nil(socket.assigns.date) and service? do
           today = Operations.today(socket.assigns.current_scope)
 
           assign(socket,
@@ -648,7 +762,7 @@ defmodule InstantflowWeb.ProcessLive do
         end
 
       data =
-        if socket.assigns.visit_id || Workspaces.operational?(version.definition),
+        if service?,
           do:
             Operations.workspace(
               socket.assigns.current_scope,
@@ -677,18 +791,23 @@ defmodule InstantflowWeb.ProcessLive do
         socket
         |> assign(
           process_name: version.definition["name"],
-          process_description: version.definition["description"],
+          process_description:
+            if(access != :record_history, do: version.definition["description"]),
           page_title: version.definition["name"],
           labels: Workspaces.labels(version.definition),
-          pages: Workspaces.pages(version.definition),
-          overview_flow_available?:
-            not is_nil(Workspaces.get(socket.assigns.current_scope, version.workflow_id)),
+          pages: pages,
+          overview_flow_available?: access == :workspace,
+          record_history_only?: access == :record_history,
           blocks: blocks,
           page_key: page["key"],
-          can_configure: Workspaces.allowed?(socket.assigns.current_scope, version, "configure"),
-          can_operate: Workspaces.allowed?(socket.assigns.current_scope, version, "operate")
+          can_configure:
+            service? && Workspaces.allowed?(socket.assigns.current_scope, version, "configure"),
+          can_operate:
+            service? && Workspaces.allowed?(socket.assigns.current_scope, version, "operate")
         )
         |> load_records(version)
+        |> load_ticket_search()
+        |> InstantflowWeb.ProcessBoardReview.reconcile()
         |> load_finance(version)
 
       if data do
@@ -791,6 +910,8 @@ defmodule InstantflowWeb.ProcessLive do
         socket
         |> assign(
           authorized: false,
+          operational_archived?: false,
+          current_workspace?: access == :workspace,
           visit: nil,
           product_catalog: %{},
           cart: %{},
@@ -827,18 +948,30 @@ defmodule InstantflowWeb.ProcessLive do
     InstantflowWeb.RecordNavigation.context(%{
       "view" => socket.assigns.record_view,
       "view_page" => socket.assigns.record_view_page,
+      "ticket_search" => socket.assigns.ticket_search,
+      "search_page" => if(socket.assigns.ticket_search != "", do: socket.assigns.search_page),
       "page_key" => socket.assigns.page_key,
       "filters" => socket.assigns.record_filters
     })
   end
 
-  defp navigate_records(socket) do
+  defp focus_ticket(socket, id) do
+    if connected?(socket) and socket.assigns.record_view_type == "board" and number(id) do
+      push_event(socket, "board-focus-ticket", %{id: id})
+    else
+      socket
+    end
+  end
+
+  defp navigate_records(socket, focus_ticket \\ nil) do
+    context = Map.put(record_context(socket), "focus_ticket", focus_ticket)
+
     push_patch(socket,
       to:
         InstantflowWeb.RecordNavigation.process_path(
           socket.assigns.current_scope,
           socket.assigns.workflow_id,
-          record_context(socket)
+          context
         )
     )
   end
@@ -866,7 +999,8 @@ defmodule InstantflowWeb.ProcessLive do
 
     views = discovery.rows
 
-    selected = Enum.find(views, &(&1.key == socket.assigns.record_view)) || List.first(views)
+    selected =
+      select_presentation(views, socket.assigns.record_view, socket.assigns.record_filters)
 
     result =
       if (ready? and selected) && "records" in socket.assigns.blocks do
@@ -881,7 +1015,7 @@ defmodule InstantflowWeb.ProcessLive do
           Views.search(
             socket.assigns.current_scope,
             version.workflow_id,
-            selected.key,
+            Map.get(selected, :source_key, selected.key),
             socket.assigns.record_filters
           )
         end
@@ -903,6 +1037,8 @@ defmodule InstantflowWeb.ProcessLive do
       if selected && selected.type == "board",
         do: result,
         else: Instantflow.WorkflowRuntime.StageBoards.empty()
+
+    presentations = presentations(views, selected, board)
 
     # Ten fixed stream slots bound the rendered stage window. No user-supplied atoms.
     columns =
@@ -937,6 +1073,7 @@ defmodule InstantflowWeb.ProcessLive do
     |> assign(
       stage_board: Map.drop(board, [:rows, :columns]),
       board_columns: columns,
+      board_action_ids: MapSet.new(for row <- board.rows, row.actionable?, do: row.id),
       record_filters: filters,
       record_view: selected && selected.key,
       record_form:
@@ -950,25 +1087,22 @@ defmodule InstantflowWeb.ProcessLive do
       record_page: Map.get(result, :page, 1),
       record_pages: Map.get(result, :pages, 1),
       record_views: Map.delete(discovery, :rows),
-      record_view_options: Enum.map(views, &{&1.view_label, &1.key}),
-      show_board_setup?:
-        ready? and socket.assigns.current_scope.role == "admin" and
-          not Enum.any?(views, &(&1.type == "board")),
-      record_stage_options: Enum.map(result.stages, &{&1.label, &1.id}),
+      record_view_options: Enum.map(presentations, &{&1.view_label, &1.key}),
+      show_board_setup?: ready? and socket.assigns.current_scope.role == "admin" and views == [],
+      record_stage_options:
+        Enum.map(result.stages, fn stage ->
+          label = if board.version, do: "#{stage.label} (#{stage.count})", else: stage.label
+          {label, stage.id}
+        end),
       record_view_type: if(selected, do: selected.type, else: "table"),
       can_create_record:
-        ready? && !Workspaces.operational?(version.definition) &&
+        ready? && !socket.assigns.record_history_only? &&
+          !Workspaces.operational?(version.definition) &&
           WorkflowCatalog.creatable?(socket.assigns.current_scope, version.workflow_id)
     )
-    |> then(&assign(&1, :record_navigation, record_context(&1)))
     |> stream(
       :record_presentations,
-      Enum.map(views, fn view ->
-        view
-        |> Map.put(:id, view.key)
-        |> Map.put(:selected?, selected && view.key == selected.key)
-        |> Map.put(:disambiguate?, Enum.count(views, &(&1.type == view.type)) > 1)
-      end),
+      presentations,
       reset: true
     )
     |> stream(
@@ -976,6 +1110,96 @@ defmodule InstantflowWeb.ProcessLive do
       if(selected && selected.type == "board", do: [], else: result.rows),
       reset: true
     )
+  end
+
+  defp load_ticket_search(socket) do
+    query = socket.assigns.ticket_search
+
+    results =
+      if socket.assigns.record_view_type == "board" and query != "" and connected?(socket) do
+        ProcessBoardSearch.search(socket.assigns.current_scope, socket.assigns.workflow_id, %{
+          "query" => query,
+          "page" => socket.assigns.search_page
+        })
+      else
+        %{rows: [], total: 0, page: 1, pages: 1}
+      end
+
+    socket
+    |> assign(
+      ticket_search_form: to_form(%{"query" => query}, as: :ticket_search),
+      search_page: results.page,
+      search_results: Map.take(results, [:total, :page, :pages])
+    )
+    |> then(&assign(&1, :record_navigation, record_context(&1)))
+    |> stream(:ticket_matches, results.rows, reset: true)
+  end
+
+  defp select_presentation([], _, _), do: nil
+
+  defp select_presentation(_views, "list-" <> source = key, _filters),
+    do: %{key: key, source_key: source, type: "table", view_label: "Lista"}
+
+  defp select_presentation(views, requested, filters) do
+    # A list bookmark carries its declared key. Only board links carry a
+    # publication pin; old pins may use a key outside this discovery page.
+    if is_binary(requested) && filters["version_id"] not in [nil, ""] do
+      %{key: requested, type: "board", view_label: "Quadro de acompanhamento"}
+    else
+      Enum.find(views, &(&1.key == requested)) ||
+        %{key: BoardVersions.default_key(), type: "board", view_label: "Quadro de acompanhamento"}
+    end
+  end
+
+  defp presentations([], _, _), do: []
+
+  defp presentations(views, selected, board) do
+    canonical = BoardVersions.default_key()
+    # Reuse the authored board tab when this pin resolves to that declaration.
+    authored = Enum.filter(views, &(&1.type == "board"))
+
+    primary =
+      case {board.source, authored} do
+        {%{type: "board", key: key}, _} -> Enum.find(authored, &(&1.key == key))
+        {nil, [only]} -> only
+        _ -> nil
+      end
+
+    canonical_view = %{
+      id: (primary && primary.key) || canonical,
+      key: canonical,
+      type: "board",
+      view_label: if(primary, do: primary.view_label, else: "Quadro do processo"),
+      selected?: selected.type == "board",
+      disambiguate?: primary != nil && length(authored) > 1
+    }
+
+    # A board-only publication can reuse its authorized row projection as a list.
+    # A declared table keeps its existing key, label and links.
+    views =
+      if Enum.any?(views, &(&1.type == "table")) && !Map.has_key?(selected, :source_key) do
+        views
+      else
+        source =
+          Map.get(selected, :source_key) || (board.source && board.source.key) || hd(views).key
+
+        [%{key: "list-" <> source, type: "table", view_label: "Lista"} | views]
+      end
+
+    remaining = if primary, do: List.delete(views, primary), else: views
+
+    [
+      canonical_view
+      | Enum.map(remaining, fn view ->
+          view
+          |> Map.put(:id, view.key)
+          |> Map.put(:selected?, view.type != "board" && selected.key == view.key)
+          |> Map.put(
+            :disambiguate?,
+            Enum.count(views, &(&1.type == view.type)) > 1 || view.type == "board"
+          )
+        end)
+    ]
   end
 
   defp finance_result(socket, {:ok, _}),
@@ -1058,9 +1282,11 @@ defmodule InstantflowWeb.ProcessLive do
       navigation={@workspace_navigation}
       unsaved={map_size(@cart) > 0}
     >
-      <div class="page-heading">
+      <div class={["page-heading", @record_view_type == "board" && "board-page-heading"]}>
         <div>
-          <p class="eyebrow">PROCESSO DA ORGANIZAÇÃO</p><h1>{@process_name}</h1><p>
+          <p :if={@record_view_type != "board"} class="eyebrow">PROCESSO DA ORGANIZAÇÃO</p><h1>
+            {@process_name}
+          </h1><p>
             {@process_description}
           </p>
         </div>
@@ -1068,7 +1294,7 @@ defmodule InstantflowWeb.ProcessLive do
       <nav
         id="process-view-navigation"
         aria-label="Visualizações do processo"
-        class="process-page-tabs"
+        class={["process-page-tabs", @record_view_type == "board" && "board-view-tabs"]}
       >
         <.record_presentation_navigation :if={"records" in @blocks} {assigns} />
         <.link

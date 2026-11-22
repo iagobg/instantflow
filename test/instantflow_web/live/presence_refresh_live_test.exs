@@ -7,6 +7,75 @@ defmodule InstantflowWeb.PresenceRefreshLiveTest do
   alias Instantflow.{Access, Repo, WorkflowRuntime}
   alias Instantflow.Diagnostics.QueryProbe
 
+  test "discard clears only the tab that stopped editing", %{conn: conn} do
+    f = collaborative_fixture()
+    id = create_ticket(f)
+    path = ~p"/o/horizonte/solicitacoes/#{id}"
+    {:ok, viewer, _} = live(login(conn, f.requester), path)
+    {:ok, first, _} = live(login(conn, f.reviewer), path)
+    {:ok, second, _} = live(login(conn, f.reviewer), path)
+
+    for tab <- [first, second] do
+      tab |> form("#section-form-notes", section: %{summary: "Em edição"}) |> render_change()
+    end
+
+    render_hook(viewer, "heartbeat", %{})
+    assert has_element?(viewer, "#editing-summary-notes", "está editando")
+    first |> element("#sections button[phx-click=discard][phx-value-key=notes]") |> render_click()
+    render_hook(viewer, "heartbeat", %{})
+    assert has_element?(viewer, "#editing-summary-notes")
+
+    second
+    |> element("#sections button[phx-click=discard][phx-value-key=notes]")
+    |> render_click()
+
+    render_hook(viewer, "heartbeat", %{})
+    refute has_element?(viewer, "#editing-summary-notes")
+  end
+
+  test "case and section notices follow real edits, stay scoped, and clear without discarding an idle draft",
+       %{conn: conn} do
+    f = collaborative_fixture()
+    id = create_ticket(f)
+    {:ok, _} = Access.grant(f.admin, f.reviewer.id, f.reviewer.department_id, "finance")
+    path = ~p"/o/horizonte/solicitacoes/#{id}"
+    {:ok, viewer, _} = live(login(conn, f.requester), path)
+    {:ok, editor, _} = live(login(conn, f.reviewer), path)
+    refute has_element?(viewer, "#case-editing-presence a")
+
+    editor |> form("#section-form-finance", section: %{summary: "Privado"}) |> render_change()
+    render_hook(viewer, "heartbeat", %{})
+    refute has_element?(viewer, "#case-editing-presence a")
+
+    editor |> form("#section-form-notes", section: %{summary: "Primeira nota"}) |> render_change()
+    render_hook(viewer, "heartbeat", %{})
+
+    assert has_element?(
+             viewer,
+             "#editing-summary-notes a[href='#section-heading-notes']",
+             "Notas da equipe"
+           )
+
+    assert has_element?(viewer, "#peer-editing-notes", f.reviewer.user.name)
+    refute has_element?(editor, "#editing-summary-notes")
+
+    timer = :sys.get_state(editor.pid).socket.assigns.activity_timer
+    editor |> form("#section-form-notes", section: %{summary: "Nota revisada"}) |> render_change()
+    send(editor.pid, {:timeout, timer, :editing_idle})
+    current_timer = :sys.get_state(editor.pid).socket.assigns.activity_timer
+    assert is_reference(current_timer)
+    send(editor.pid, {:timeout, current_timer, :editing_idle})
+    render_hook(editor, "heartbeat", %{})
+    render_hook(viewer, "heartbeat", %{})
+    refute has_element?(viewer, "#editing-summary-notes")
+    assert has_element?(editor, "#section-form-notes input[value='Nota revisada']")
+
+    editor |> form("#section-form-notes", section: %{summary: "Nota final"}) |> render_change()
+    editor |> form("#section-form-notes") |> render_submit()
+    render_hook(viewer, "heartbeat", %{})
+    refute has_element?(viewer, "#editing-summary-notes")
+  end
+
   test "unchanged heartbeat avoids history; missed record updates still reconcile drafts", %{
     conn: conn
   } do

@@ -2,8 +2,9 @@
 export const WorkflowGraph = {
   mounted() {
     this.handleEvent("workflow-graph-focus", ({stage}) => this.focusStage(stage))
-    const current = document.querySelector("#graph-nodes [aria-current='step']")
-    if (current) this.focusStage(current.dataset.stage, false)
+    const initial = document.querySelector("#graph-nodes .focused") ||
+      document.querySelector("#graph-nodes [aria-current='step']")
+    if (initial) this.focusStage(initial.dataset.stage, false)
   },
 
   focusStage(stage, smooth = true) {

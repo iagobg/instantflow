@@ -1,0 +1,57 @@
+// With Node 20+, run against scripts/rehearse_process_board.exs using FLOW_BOARD_SCENARIO=keyboard.
+// PLAYWRIGHT_MODULE and CHROMIUM_EXECUTABLE select an existing browser installation.
+const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const assert = require('node:assert/strict')
+const {loadFixture, session, tabTo, activate, assertFocused} = require('./board_rehearsal.cjs')
+const fixture = loadFixture('keyboard')
+const base = 'http://127.0.0.1:' + fixture.port
+const org = '/o/' + fixture.organization
+const connected = 'html[data-connection=online] [data-phx-main].phx-connected'
+const card = '#open-process-record-' + fixture.ticket
+
+async function run() {
+  const browser = await chromium.launch({executablePath: process.env.CHROMIUM_EXECUTABLE})
+  const errors = []
+  try {
+    const page = await session(browser, base, fixture.email, errors)
+    const peer = await session(browser, base, fixture.peer_email, errors)
+    await peer.goto(base + org + '/solicitacoes/' + fixture.ticket)
+    await peer.locator(connected).waitFor()
+    await page.goto(base + org + '/processos/' + fixture.workflow)
+    await page.locator(connected).waitFor()
+    await page.locator('#board-version[data-version-id="' + fixture.current_version + '"]').waitFor()
+    const picker = page.locator('#record_filter_version_id')
+    assert.ok(await picker.isVisible())
+    assert.equal(await picker.locator('option').count(), 2)
+
+    await activate(page, '#board-ticket-search summary')
+    await tabTo(page, '#ticket_search_query')
+    await page.keyboard.type('Arquivo')
+    await page.keyboard.press('Enter')
+    await activate(page, '#ticket-search-page-next')
+    const match = '#locate-ticket-' + fixture.ticket
+    await activate(page, match)
+    await page.locator('#board-version[data-version-id="' + fixture.old_version + '"]').waitFor()
+    await page.locator('#board-column-draft ' + card).waitFor()
+    await assertFocused(page, card)
+    assert.match(await page.locator('#board-pagination-draft').innerText(), /3\s*\/\s*3/)
+
+    await page.keyboard.press('Enter')
+    await activate(page, '#record-back-process')
+    await assertFocused(page, card)
+    assert.equal(await page.locator('#ticket_search_query').inputValue(), 'Arquivo')
+    assert.ok(await page.locator('#ticket-search-page-next').isDisabled())
+    assert.ok(await page.locator('#ticket-search-page-previous').isEnabled())
+    assert.match(await page.locator('#board-pagination-draft').innerText(), /3\s*\/\s*3/)
+
+    await peer.locator('#transition-submit').click()
+    await page.locator(card).waitFor({state: 'detached'})
+    await assertFocused(page, '#board-heading-draft, #record_filter_stage')
+    assert.deepEqual(errors, [])
+    console.log('390 × 844 keyboard regression passed: historical search page 2, card page 3, detail return and focus after a peer move.')
+  } finally {
+    await browser.close()
+  }
+}
+
+run().catch(error => {console.error(error); process.exitCode = 1})

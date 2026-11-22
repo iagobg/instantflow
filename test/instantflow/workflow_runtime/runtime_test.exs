@@ -57,6 +57,22 @@ defmodule Instantflow.WorkflowRuntimeTest do
     assert Repo.aggregate(Message, :count) == 1
   end
 
+  test "a board receipt confirms only this actor's committed transition on the named ticket" do
+    f = workflow_fixture()
+    id = create_ticket(f)
+    other_id = create_ticket(f)
+    token = Ecto.UUID.generate()
+    assert {:ok, _} = save(f.requester, id, values())
+    command = Map.put(transition_command(f.requester, id, "submit"), "key", token)
+
+    assert :unknown = WorkflowRuntime.board_receipt(f.requester, id, token)
+    assert {:ok, _} = WorkflowRuntime.command(f.requester, command)
+    assert :confirmed = WorkflowRuntime.board_receipt(f.requester, to_string(id), token)
+    assert :unknown = WorkflowRuntime.board_receipt(f.reviewer, id, token)
+    assert :unknown = WorkflowRuntime.board_receipt(f.requester, other_id, token)
+    assert :unknown = WorkflowRuntime.board_receipt(f.requester, id, "invalid")
+  end
+
   test "forged stage values, type errors, self approval, and stale review snapshots are denied" do
     f = workflow_fixture()
     id = create_ticket(f)

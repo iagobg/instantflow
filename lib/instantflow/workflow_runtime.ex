@@ -82,6 +82,37 @@ defmodule Instantflow.WorkflowRuntime do
 
   def command(_, _, _), do: {:error, :invalid_command}
 
+  @doc "Check an uncertain board transition without executing it again."
+  def board_receipt(actor, ticket_id, key) do
+    with {:ok, id} when is_integer(id) and id > 0 and id <= 9_223_372_036_854_775_807 <-
+           Ecto.Type.cast(:id, ticket_id),
+         {:ok, token} <- Ecto.UUID.cast(key) do
+      Tenant.read(
+        actor,
+        fn scope ->
+          with %Receipt{} <-
+                 Repo.get_by(Receipt,
+                   organization_id: scope.organization_id,
+                   actor_id: scope.user_id,
+                   ticket_id: id,
+                   key: token,
+                   operation: "transition"
+                 ),
+               %Ticket{} = ticket <- Repo.get(Ticket, id),
+               %Version{} = version <- Repo.get(Version, ticket.workflow_version_id),
+               true <- command_access?(scope, ticket, version) do
+            :confirmed
+          else
+            _ -> :unknown
+          end
+        end,
+        :unknown
+      )
+    else
+      _ -> :unknown
+    end
+  end
+
   def get(actor, id, options \\ []),
     do: Tenant.read(actor, &get_scoped(&1, id, options), {:error, :not_found})
 
