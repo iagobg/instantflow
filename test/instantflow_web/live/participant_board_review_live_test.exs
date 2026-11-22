@@ -262,12 +262,17 @@ defmodule InstantflowWeb.ParticipantBoardReviewLiveTest do
     refute has_element?(reader, "#board-review-panel", "Responsável fictício")
 
     reader
-    |> form("#board-review-form", board_review: %{reason: "Confirme a grafia do nome."})
+    |> form("#board-review-form",
+      board_review: %{
+        reason: "Divergência no cadastro interno.",
+        family_instruction: "Confirme a grafia do nome."
+      }
+    )
     |> render_submit()
 
     assert has_element?(reader, "#columns-correction #participant-open-#{row.id}")
 
-    assert %{reason: "Confirme a grafia do nome.", actor_id: actor} =
+    assert %{reason: "Divergência no cadastro interno.", actor_id: actor} =
              Repo.get_by!(Event, ticket_id: row.id, operation: "correct")
 
     assert actor == reviewer.user_id

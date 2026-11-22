@@ -7,6 +7,7 @@ defmodule Instantflow.WorkflowRuntime do
   alias Instantflow.WorkflowRuntime.{
     AccessFacts,
     Event,
+    FamilyCorrections,
     Guards,
     Policy,
     Receipt,
@@ -217,7 +218,10 @@ defmodule Instantflow.WorkflowRuntime do
            version.definition["transitions"],
            &(not archived? and Policy.transition?(scope, ticket, version, &1, facts))
          )
-         |> Enum.map(&Map.take(&1, ~w(key label require_reason kind))),
+         |> Enum.map(fn edge ->
+           Map.take(edge, ~w(key label require_reason kind))
+           |> Map.put("family_instruction", FamilyCorrections.requested?(version, edge))
+         end),
        calculations: Instantflow.Calculations.statuses(scope, ticket, version, facts),
        events: pages.history.rows,
        history_next_cursor: pages.history.next_cursor,
@@ -403,6 +407,8 @@ defmodule Instantflow.WorkflowRuntime do
     if transition["require_reason"] and not Definition.present?(reason),
       do: Repo.rollback(:reason_required)
 
+    family_details = FamilyCorrections.details!(version, transition, c["family_instruction"])
+
     values =
       for s <- sections, {key, value} <- s.values, into: %{}, do: {s.key <> "." <> key, value}
 
@@ -484,7 +490,7 @@ defmodule Instantflow.WorkflowRuntime do
       ticket.stage,
       reason,
       transition["actions"],
-      reset_details
+      Map.merge(reset_details, family_details)
     )
 
     updated
@@ -550,7 +556,7 @@ defmodule Instantflow.WorkflowRuntime do
           ~w(operation key ticket_id section values expected_stage_revision expected_section_revision)
 
         "transition" ->
-          ~w(operation key ticket_id transition expected_revision section_revisions reason)
+          ~w(operation key ticket_id transition expected_revision section_revisions reason family_instruction)
 
         "assign" ->
           ~w(operation key ticket_id section membership_id expected_revision reason)
@@ -559,7 +565,7 @@ defmodule Instantflow.WorkflowRuntime do
           []
       end
 
-    required = allowed -- ["reason", "expected_version_id"]
+    required = allowed -- ["reason", "expected_version_id", "family_instruction"]
 
     valid =
       allowed != [] and Enum.all?(Map.keys(c), &(&1 in allowed)) and

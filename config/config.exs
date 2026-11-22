@@ -24,6 +24,8 @@ config :phoenix, :filter_parameters, [
   "section",
   "values",
   "message",
+  "reason",
+  "family_instruction",
   "content",
   "filename"
 ]

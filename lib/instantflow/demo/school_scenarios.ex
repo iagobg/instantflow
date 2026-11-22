@@ -238,7 +238,8 @@ defmodule Instantflow.Demo.SchoolScenarios do
               id,
               "correct",
               key <> ":correct",
-              "Conferir o ano escolar no documento fictício."
+              "Conferir o ano escolar no documento fictício.",
+              "Altere o campo Ano/série de 6º ano para 7º ano, salve a alteração e reenvie a matrícula."
             )
           else
             if target != "documents" do

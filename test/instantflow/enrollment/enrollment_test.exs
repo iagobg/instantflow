@@ -27,13 +27,12 @@ defmodule Instantflow.EnrollmentTest do
     assert {:error, :attachment_not_ready} = transition(f.admin, id, "verify")
     assert {:ok, _} = PrivateDocuments.review(f.admin, doc.object_key, true)
 
-    assert {:ok, _} =
-             Instantflow.WorkflowFixtures.transition(
-               f.admin,
-               id,
-               "correct",
-               "Nota interna sigilosa"
-             )
+    correction =
+      f.admin
+      |> Instantflow.WorkflowFixtures.transition_command(id, "correct", "Nota interna sigilosa")
+      |> Map.put("family_instruction", "Confira o ano escolar e reenvie a matrícula.")
+
+    assert {:ok, _} = WorkflowRuntime.command(f.admin, correction)
 
     {:ok, current} = WorkflowRuntime.get(f.admin, id)
 

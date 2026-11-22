@@ -7,6 +7,7 @@ defmodule Instantflow.WorkflowRuntime.BoardActions do
   alias Instantflow.WorkflowRuntime.{
     AccessFacts,
     ConfiguredQueries,
+    FamilyCorrections,
     Policy,
     Projections,
     Receipt,
@@ -123,6 +124,7 @@ defmodule Instantflow.WorkflowRuntime.BoardActions do
                    label: edge["label"],
                    stage: edge["to"],
                    destination: stage_labels[edge["to"]],
+                   family_instruction?: FamilyCorrections.requested?(version, edge),
                    require_reason: edge["require_reason"] == true
                  }
                end),
@@ -137,7 +139,7 @@ defmodule Instantflow.WorkflowRuntime.BoardActions do
     )
   end
 
-  def confirm(actor, reviewed, edge_id, reason, key) do
+  def confirm(actor, reviewed, edge_id, reason, key, family_instruction \\ nil) do
     Tenant.transaction(actor, fn scope ->
       with {:ok, ticket, version} <-
              admitted(
@@ -178,7 +180,10 @@ defmodule Instantflow.WorkflowRuntime.BoardActions do
           "section_revisions" => reviewed.section_revisions
         }
 
-        case WorkflowRuntime.command(scope, command) do
+        case WorkflowRuntime.command(
+               scope,
+               FamilyCorrections.put_instruction(command, family_instruction)
+             ) do
           {:ok, result} -> result
           {:error, error} -> Repo.rollback(error)
         end

@@ -4,7 +4,7 @@ defmodule Instantflow.Demo.Scenario do
   alias Instantflow.{Access, Identity, Repo, Tenant, WorkflowCatalog, WorkflowRuntime}
   alias Instantflow.Identity.{Membership, User}
   alias Instantflow.WorkflowCatalog.{Retirement, Version, Workflow}
-  alias Instantflow.WorkflowRuntime.Receipt
+  alias Instantflow.WorkflowRuntime.{FamilyCorrections, Receipt}
 
   def ensure(operator, schema, keys, attrs) do
     operator.get_by(schema, keys) ||
@@ -102,19 +102,24 @@ defmodule Instantflow.Demo.Scenario do
     )
   end
 
-  def transition!(actor, id, edge, key, reason \\ nil) do
+  def transition!(actor, id, edge, key, reason \\ nil, family_instruction \\ nil) do
     data = ok!(WorkflowRuntime.get(actor, id))
 
+    command = %{
+      "operation" => "transition",
+      "ticket_id" => id,
+      "transition" => edge,
+      "key" => key,
+      "reason" => reason,
+      "expected_revision" => data.ticket.revision,
+      "section_revisions" => Map.new(data.sections, &{&1.key, &1.revision})
+    }
+
     ok!(
-      WorkflowRuntime.command(actor, %{
-        "operation" => "transition",
-        "ticket_id" => id,
-        "transition" => edge,
-        "key" => key,
-        "reason" => reason,
-        "expected_revision" => data.ticket.revision,
-        "section_revisions" => Map.new(data.sections, &{&1.key, &1.revision})
-      })
+      WorkflowRuntime.command(
+        actor,
+        FamilyCorrections.put_instruction(command, family_instruction)
+      )
     )
   end
 

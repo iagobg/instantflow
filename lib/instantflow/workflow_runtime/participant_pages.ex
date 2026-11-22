@@ -9,6 +9,7 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
   alias Instantflow.WorkflowRuntime.{
     AccessFacts,
     BoardActions,
+    FamilyCorrections,
     Ticket,
     Section,
     Event,
@@ -152,7 +153,17 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
     end)
   end
 
-  def transition(actor, workflow_id, page_key, id, edge, revision, reason, key) do
+  def transition(
+        actor,
+        workflow_id,
+        page_key,
+        id,
+        edge,
+        revision,
+        reason,
+        key,
+        family_instruction \\ nil
+      ) do
     Tenant.transaction(actor, fn scope ->
       {ticket, version, page} = resolve!(scope, workflow_id, page_key, id)
       unless edge in page["participant"]["actions"], do: Repo.rollback(:forbidden)
@@ -172,7 +183,7 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
         )
         |> Map.new()
 
-      transition!(scope, id, edge, revision, revisions, reason, key)
+      transition!(scope, id, edge, revision, revisions, reason, key, family_instruction)
     end)
   end
 
@@ -267,6 +278,7 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
               label: edge["label"],
               to: to,
               destination: labels[to],
+              family_instruction?: FamilyCorrections.requested?(version, edge),
               require_reason: edge["require_reason"]
             }
           end
@@ -277,6 +289,7 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
            version_id: pin,
            revision: ticket.revision,
            section_revisions: Map.new(rows, fn {key, revision, _} -> {key, revision} end),
+           family_correction: FamilyCorrections.current(scope, ticket, version, page),
            stage_label: if(spec["status"], do: labels[ticket.stage]),
            actions: actions,
            fields: fields
@@ -286,7 +299,16 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
     )
   end
 
-  def confirm_review(actor, workflow_id, page_key, review, edge, reason, key) do
+  def confirm_review(
+        actor,
+        workflow_id,
+        page_key,
+        review,
+        edge,
+        reason,
+        key,
+        family_instruction \\ nil
+      ) do
     Tenant.transaction(actor, fn scope ->
       {ticket, version, page} = resolve!(scope, workflow_id, page_key, review.id, false, true)
 
@@ -299,7 +321,16 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
       unless BoardActions.ordinary_actions(version, %{ticket.id => [edge_def]})[ticket.id] != [],
         do: Repo.rollback(:forbidden)
 
-      transition!(scope, ticket.id, edge, review.revision, review.section_revisions, reason, key)
+      transition!(
+        scope,
+        ticket.id,
+        edge,
+        review.revision,
+        review.section_revisions,
+        reason,
+        key,
+        family_instruction
+      )
     end)
   end
 
@@ -314,17 +345,22 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
     )
   end
 
-  defp transition!(scope, id, edge, revision, revisions, reason, key) do
+  defp transition!(scope, id, edge, revision, revisions, reason, key, family_instruction) do
+    command = %{
+      "operation" => "transition",
+      "ticket_id" => id,
+      "transition" => edge,
+      "expected_revision" => revision,
+      "section_revisions" => revisions,
+      "reason" => reason,
+      "key" => key
+    }
+
     run!(
-      WorkflowRuntime.command(scope, %{
-        "operation" => "transition",
-        "ticket_id" => id,
-        "transition" => edge,
-        "expected_revision" => revision,
-        "section_revisions" => revisions,
-        "reason" => reason,
-        "key" => key
-      })
+      WorkflowRuntime.command(
+        scope,
+        FamilyCorrections.put_instruction(command, family_instruction)
+      )
     )
   end
 
@@ -447,7 +483,14 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
       |> Enum.filter(
         &(&1["key"] in spec["actions"] and Policy.transition?(scope, ticket, version, &1))
       )
-      |> Enum.map(&%{id: &1["key"], label: &1["label"], reason?: &1["require_reason"]})
+      |> Enum.map(
+        &%{
+          id: &1["key"],
+          label: &1["label"],
+          reason?: &1["require_reason"],
+          family_instruction?: FamilyCorrections.requested?(version, &1)
+        }
+      )
 
     doc_policy =
       Enum.reduce(refs, dynamic(false), fn ref, acc ->
@@ -515,6 +558,8 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
       label: page["label"],
       revision: ticket.revision,
       stage_revision: ticket.stage_revision,
+      family_correction:
+        if(!archived?, do: FamilyCorrections.current(scope, ticket, version, page)),
       status:
         if(spec["status"],
           do: Enum.find(version.definition["stages"], &(&1["key"] == ticket.stage))["label"]

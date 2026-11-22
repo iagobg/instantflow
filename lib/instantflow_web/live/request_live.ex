@@ -351,6 +351,13 @@ defmodule InstantflowWeb.RequestLive do
         "section_revisions" => Map.new(data.sections, &{&1.key, &1.revision})
       }
 
+      command =
+        if Enum.any?(data.transitions, &(&1["key"] == edge && &1["family_instruction"])) do
+          Map.put(command, "family_instruction", params["family_instruction"])
+        else
+          command
+        end
+
       socket = assign(socket, :reason, to_form(params, as: :action))
 
       case WorkflowRuntime.command(socket.assigns.current_scope, command) do
@@ -1046,12 +1053,21 @@ defmodule InstantflowWeb.RequestLive do
   defp operation_label(operation), do: operation
 
   def render(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :family_correction?,
+        Enum.any?(assigns.data.transitions, & &1["family_instruction"])
+      )
+
     ~H"""
     <Layouts.app
       flash={@flash}
       current_scope={@current_scope}
       navigation={@workspace_navigation}
-      unsaved={@dirty or (@reason.params["reason"] || "") != ""}
+      unsaved={
+        @dirty or Enum.any?(~w(reason family_instruction), &(@reason.params[&1] not in [nil, ""]))
+      }
     >
       <.link
         id="record-back-process"
@@ -1115,7 +1131,15 @@ defmodule InstantflowWeb.RequestLive do
           class="process-page-tabs"
           aria-label="Ações disponíveis nesta etapa"
         >
-          <.link :for={edge <- @data.transitions} href={"#transition-#{edge["key"]}"} class="btn">
+          <.link
+            :for={edge <- @data.transitions}
+            href={
+              if edge["family_instruction"],
+                do: "#transition-family-instruction",
+                else: "#transition-#{edge["key"]}"
+            }
+            class="btn"
+          >
             {edge["label"]}
           </.link>
         </nav>
@@ -1645,8 +1669,22 @@ defmodule InstantflowWeb.RequestLive do
                 }
               />
               <.input
+                :if={@family_correction?}
+                id="transition-family-instruction"
+                field={@reason[:family_instruction]}
+                label="Orientação para a família (obrigatória ao solicitar correção)"
+                placeholder="Descreva o que a família precisa corrigir."
+                type="textarea"
+                maxlength="2000"
+                phx-debounce="250"
+              />
+              <.input
                 field={@reason[:reason]}
-                label="Motivo (obrigatório para correção, rejeição e cancelamento)"
+                label={
+                  if @family_correction?,
+                    do: "Motivo interno (obrigatório para correção, rejeição e cancelamento)",
+                    else: "Motivo (obrigatório para correção, rejeição e cancelamento)"
+                }
                 type="textarea"
                 maxlength="2000"
                 phx-debounce="250"

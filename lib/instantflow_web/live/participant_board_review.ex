@@ -50,7 +50,7 @@ defmodule InstantflowWeb.ParticipantBoardReview do
        assign(
          socket,
          :review_form,
-         to_form(Map.take(form, ~w(token edge reason)), as: :board_review)
+         to_form(Map.take(form, ~w(token edge reason family_instruction)), as: :board_review)
        )}
     else
       {:noreply, socket}
@@ -100,15 +100,22 @@ defmodule InstantflowWeb.ParticipantBoardReview do
               a.review,
               form["edge"],
               form["reason"],
-              token
+              token,
+              form["family_instruction"]
             )
 
           case result do
             {:ok, _} ->
+              message =
+                if a.review.family_correction &&
+                     form["edge"] == a.review.family_correction.resubmit,
+                   do: InstantflowWeb.FamilyCorrectionComponents.sent_message(),
+                   else: "Ação confirmada para o registro ##{a.review.id}."
+
               socket
               |> reset()
               |> reload.()
-              |> put_flash(:info, "Ação confirmada para o registro ##{a.review.id}.")
+              |> put_flash(:info, message)
               |> push_event("board-focus-ticket", %{id: a.review.id})
 
             {:error, reason} ->

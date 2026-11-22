@@ -33,11 +33,12 @@ defmodule InstantflowWeb.ProcessBoardReview do
          ^token <- params["token"] do
       edge = Enum.find(actions, &(&1.id == params["edge"]))
       reason = if edge && edge.require_reason, do: text(params["reason"]), else: ""
+      instruction = if edge && edge.family_instruction?, do: text(params["family_instruction"])
 
       {:noreply,
        assign(socket, :board_review, %{
          review
-         | form: form(token, edge && edge.id, reason),
+         | form: form(token, edge && edge.id, reason, instruction),
            notice: nil
        })}
     else
@@ -51,14 +52,15 @@ defmodule InstantflowWeb.ProcessBoardReview do
     socket =
       with %{token: ^token, stale?: false} = review <- socket.assigns.board_review,
            true <- same_board?(socket, review),
-           %{id: edge} <- Enum.find(review.actions, &(&1.id == params["edge"])),
+           %{} = edge <- Enum.find(review.actions, &(&1.id == params["edge"])),
            {:ok, _} <-
              BoardActions.confirm(
                socket.assigns.current_scope,
                review,
-               edge,
+               edge.id,
                params["reason"] || "",
-               token
+               token,
+               if(edge.family_instruction?, do: params["family_instruction"])
              ) do
         socket
         |> dismiss()
@@ -89,7 +91,13 @@ defmodule InstantflowWeb.ProcessBoardReview do
                   error,
                   {:board, review.workflow_id, review.pin, review.source}
                 ),
-              form: form(review.token, params["edge"], text(params["reason"]))
+              form:
+                form(
+                  review.token,
+                  params["edge"],
+                  text(params["reason"]),
+                  text(params["family_instruction"])
+                )
           })
 
         _ ->
@@ -219,7 +227,7 @@ defmodule InstantflowWeb.ProcessBoardReview do
         :board_review,
         Map.merge(review, %{
           token: token,
-          form: form(token, selected, ""),
+          form: form(token, selected, "", nil),
           stale?: false,
           notice: nil,
           destination: destination
@@ -256,8 +264,17 @@ defmodule InstantflowWeb.ProcessBoardReview do
   defp text(v) when is_binary(v), do: String.slice(v, 0, 2000)
   defp text(_), do: ""
 
-  defp form(token, edge, reason),
-    do: to_form(%{"token" => token, "edge" => edge || "", "reason" => reason}, as: :board_review)
+  defp form(token, edge, reason, instruction),
+    do:
+      to_form(
+        %{
+          "token" => token,
+          "edge" => edge || "",
+          "reason" => reason,
+          "family_instruction" => instruction
+        },
+        as: :board_review
+      )
 
   defp dismiss(socket), do: assign(socket, :board_review, nil)
   defp focus(socket, id), do: push_event(socket, "board-focus-ticket", %{id: id})

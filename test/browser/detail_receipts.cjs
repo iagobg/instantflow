@@ -93,12 +93,26 @@ async function run() {
       actor: 'staff', command: 'transition', submit: '#transition-correct',
       prepare: async page => {
         await page.locator('[name="action[reason]"]').fill('Conferir os dados da matrícula.')
+        await page.locator('#transition-family-instruction').fill('Confira o ano escolar e reenvie a matrícula.')
       },
       verify: async page => {
         assert.equal(await page.locator('#transition-correct').count(), 0)
         const family = await session(browser, base, fixture.email, errors)
         await family.goto(base + fixture.path)
-        await family.locator('#participant-action-resubmit').waitFor()
+        await family.locator(online).waitFor()
+        await family.locator('#family-correction-instruction').filter({hasText: 'Confira o ano escolar'}).waitFor()
+        assert.ok(!(await family.locator('main').innerText()).includes('Conferir os dados da matrícula.'))
+        await family.locator('[id="participant-input-application.school_year"]').fill('7º ano')
+        await family.locator('#participant-actions-pending').waitFor()
+        assert.ok(await family.locator('#participant-action-resubmit').isDisabled())
+        await family.locator('[id="participant-save-application.school_year"]').click()
+        await family.locator('#participant-correction-saved').waitFor()
+        assert.equal((await family.locator('#participant-status').innerText()).trim(), 'Correção')
+        await family.locator('#participant-action-resubmit').click()
+        await family.locator('#participant-correction-sent').waitFor()
+        await family.locator('#participant-status').filter({hasText: 'Verificação de documentos'}).waitFor()
+        assert.equal(await family.locator('#participant-correction').count(), 0)
+        await page.locator('#transition-correct').waitFor()
         await family.context().close()
       }
     })

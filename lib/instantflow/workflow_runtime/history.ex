@@ -2,7 +2,7 @@ defmodule Instantflow.WorkflowRuntime.History do
   @moduledoc "Bounded record history and delivery pages with visibility applied before pagination."
   import Ecto.Query
   alias Instantflow.Repo
-  alias Instantflow.WorkflowRuntime.{Event, Policy}
+  alias Instantflow.WorkflowRuntime.{Event, FamilyCorrections, ParticipantPolicy, Policy}
   alias Instantflow.Delivery.Message
   @page_size 50
 
@@ -60,11 +60,46 @@ defmodule Instantflow.WorkflowRuntime.History do
   def pages(scope, ticket, version, options, facts \\ :live) do
     events = authorized_query(scope, ticket, version, facts)
 
+    history = page(events, :revision, Keyword.get(options, :history_before))
+
     %{
-      history: page(events, :revision, Keyword.get(options, :history_before)),
+      history: redact_family_corrections(history, scope, version),
       deliveries:
         page(deliveries_query(events, ticket), :id, Keyword.get(options, :deliveries_before))
     }
+  end
+
+  # The audit stores the reviewer's note. The participant handoff has its own
+  # current-cycle projection and must never fall back to a historical reason.
+  defp redact_family_corrections(history, scope, version) do
+    corrections =
+      for edge <- version.definition["transitions"],
+          FamilyCorrections.requested?(version, edge),
+          into: MapSet.new(),
+          do: edge["key"]
+
+    if MapSet.size(corrections) == 0 do
+      history
+    else
+      # A staff member may have access only as a relative. An external member
+      # may also have a workspace grant. Require both internal and workspace access.
+      internal? =
+        scope.role in ["admin", "staff"] and ParticipantPolicy.staff_workspace?(scope, version)
+
+      %{history | rows: Enum.map(history.rows, &redact_event(&1, corrections, internal?))}
+    end
+  end
+
+  defp redact_event(event, corrections, internal?) do
+    if event.operation in corrections do
+      %{
+        event
+        | details: Map.delete(event.details || %{}, "family_instruction"),
+          reason: if(internal?, do: event.reason)
+      }
+    else
+      event
+    end
   end
 
   defp page(_, :revision, before) when is_integer(before) and before >= 2_147_483_648,

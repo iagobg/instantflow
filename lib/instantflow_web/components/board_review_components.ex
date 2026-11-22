@@ -9,6 +9,7 @@ defmodule InstantflowWeb.BoardReviewComponents do
   attr :notice, :string, default: nil
   attr :stale?, :boolean, default: false
   attr :handoff, :map, default: nil
+  attr :family_correction, :map, default: nil
 
   def review_panel(assigns) do
     selected = Enum.find(assigns.actions, &(&1.id == assigns.form[:edge].value))
@@ -23,6 +24,12 @@ defmodule InstantflowWeb.BoardReviewComponents do
         <h3 id="board-review-heading" tabindex="-1">Revisar registro #{@ticket_id}</h3>
         <p :if={@stage_label}>Etapa atual · <strong>{@stage_label}</strong></p>
       </header>
+      <InstantflowWeb.FamilyCorrectionComponents.instructions
+        :if={@family_correction}
+        id="board-family-correction"
+        correction={@family_correction}
+        ticket_id={@ticket_id}
+      />
       <dl :if={@fields != []} class="board-review-fields">
         <div :for={field <- @fields}>
           <dt>{field.label}</dt>
@@ -54,11 +61,26 @@ defmodule InstantflowWeb.BoardReviewComponents do
           required
         />
         <.input
+          :if={@selected && @selected[:family_instruction?]}
+          type="textarea"
+          field={@form[:family_instruction]}
+          id="board-review-family-instruction"
+          label="Orientação para a família (obrigatória)"
+          placeholder="Descreva o que a família precisa corrigir."
+          disabled={@stale?}
+          maxlength="2000"
+          required
+        />
+        <.input
           :if={@selected && @selected.require_reason}
           type="textarea"
           field={@form[:reason]}
           id="board-review-reason"
-          label="Motivo da decisão (obrigatório)"
+          label={
+            if @selected[:family_instruction?],
+              do: "Motivo interno da decisão (obrigatório)",
+              else: "Motivo da decisão (obrigatório)"
+          }
           disabled={@stale?}
           maxlength="2000"
           required

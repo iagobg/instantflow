@@ -105,6 +105,22 @@ defmodule InstantflowWeb.ParticipantBoardComponents do
       <InstantflowWeb.BoardReviewComponents.review_panel
         :if={@review}
         ticket_id={@review.id}
+        family_correction={@review.family_correction}
+        handoff={
+          if @review.family_correction do
+            %{
+              path:
+                path(
+                  @scope,
+                  @workflow_id,
+                  @page_key,
+                  Map.put(@filters, "version_id", @board.version.id),
+                  @review.id
+                ),
+              label: "Abrir matrícula para corrigir"
+            }
+          end
+        }
         stage_label={@review.stage_label}
         fields={@review_fields}
         actions={@review.actions}

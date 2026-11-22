@@ -772,3 +772,16 @@ footer {
   #workspace-menu { grid-column: 1 / -1; }
   .mobile-menu-toggle[aria-expanded="false"] + #workspace-menu { display: none; }
 }
+
+.family-correction {
+  margin-block: 12px 20px;
+  padding: 12px 16px;
+  border-inline-start: 3px solid var(--if-accent-text);
+  border-radius: 6px;
+  background: var(--if-accent-subtle);
+  overflow-wrap: anywhere;
+}
+.family-correction h3 { margin: 0; font-size: 1rem; }
+.family-correction p { margin: 6px 0 12px; }
+#family-correction-instruction { white-space: pre-line; }
+.family-correction #participant-action-controls { margin: 0; padding: 0; border: 0; }

@@ -126,6 +126,10 @@ defmodule InstantflowWeb.RuntimeErrors do
     do: "Preencha e salve todos os campos obrigatórios antes de avançar."
 
   def message(:reason_required), do: "Informe o motivo para realizar esta ação."
+  def message(:family_instruction_required), do: "Descreva o que a família precisa corrigir."
+
+  def message(:invalid_family_instruction),
+    do: "Escreva uma orientação para a família de até 2.000 caracteres."
 
   def message(:guard_failed),
     do: "As condições para avançar ainda não foram atendidas. Confira as entregas simuladas."

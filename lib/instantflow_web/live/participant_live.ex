@@ -6,7 +6,7 @@ defmodule InstantflowWeb.ParticipantLive do
   alias Instantflow.{Delivery, Presentation, WorkflowRuntime}
   alias InstantflowWeb.{FieldValues, ParticipantBoardReview, ParticipantEditing}
 
-  alias InstantflowWeb.DetailReceipt
+  alias InstantflowWeb.{DetailReceipt, FamilyCorrectionComponents}
 
   def mount(params, _, socket) do
     if connected?(socket) do
@@ -28,6 +28,7 @@ defmodule InstantflowWeb.ParticipantLive do
      |> assign(
        page_title: "Participação",
        data: nil,
+       correction_feedback: nil,
        forms: %{},
        drafts: %{},
        workflow_id: number(params["workflow_id"]),
@@ -89,7 +90,7 @@ defmodule InstantflowWeb.ParticipantLive do
 
         socket =
           if params["page_key"] != socket.assigns.page_key,
-            do: ParticipantEditing.leave(socket),
+            do: socket |> ParticipantEditing.leave() |> assign(:correction_feedback, nil),
             else: socket
 
         socket =
@@ -290,7 +291,7 @@ defmodule InstantflowWeb.ParticipantLive do
             |> ParticipantEditing.stop(field.ref)
             |> acknowledge_field(field, observed)
             |> clear_flash(:error)
-            |> put_flash(:info, "Alteração salva em #{field.label}.")
+            |> saved_feedback(field, observed.stage_revision)
 
           {:noreply, result(socket, result)}
 
@@ -309,6 +310,23 @@ defmodule InstantflowWeb.ParticipantLive do
      |> load()
      |> DetailReceipt.settled(submitted)
      |> put_flash(:error, "Salve ou descarte os campos pendentes antes de avançar.")}
+  end
+
+  def handle_event(
+        "transition",
+        submitted,
+        %{
+          assigns: %{
+            data: %{family_correction: correction},
+            uploads: %{document: %{entries: [_ | _]}}
+          }
+        } = socket
+      )
+      when not is_nil(correction) do
+    {:noreply,
+     socket
+     |> DetailReceipt.settled(submitted)
+     |> put_flash(:error, "Envie ou remova o arquivo selecionado antes de reenviar a matrícula.")}
   end
 
   def handle_event("transition", %{"action" => params} = submitted, socket) do
@@ -330,7 +348,8 @@ defmodule InstantflowWeb.ParticipantLive do
           receipt_surface(socket.assigns),
           :transition,
           socket.assigns.command_key
-        )
+        ),
+        params["family_instruction"]
       )
 
     case result do
@@ -348,9 +367,25 @@ defmodule InstantflowWeb.ParticipantLive do
 
         {:noreply, socket |> load() |> put_flash(:error, message)}
 
-      _ ->
+      {:ok, _} ->
+        socket =
+          if socket.assigns.data.family_correction &&
+               params["edge"] == socket.assigns.data.family_correction.resubmit do
+            assign(socket, :correction_feedback, {:sent, socket.assigns.data.stage_revision + 1})
+          else
+            socket
+          end
+
         {:noreply, result(socket, result)}
     end
+  end
+
+  def handle_event("select-document", _, socket), do: {:noreply, socket}
+
+  def handle_event("remove-document-selection", %{"ref" => ref}, socket) do
+    if Enum.any?(socket.assigns.uploads.document.entries, &(&1.ref == ref)),
+      do: {:noreply, cancel_upload(socket, :document, ref)},
+      else: {:noreply, socket}
   end
 
   def handle_event("upload", %{"upload" => params}, socket) do
@@ -371,14 +406,34 @@ defmodule InstantflowWeb.ParticipantLive do
         {:ok, result}
       end)
 
-    {:noreply, result(socket, List.first(results) || {:error, :invalid_file})}
+    result = List.first(results) || {:error, :invalid_file}
+
+    socket =
+      if match?({:ok, _}, result) && socket.assigns.data.family_correction,
+        do:
+          assign(
+            socket,
+            :correction_feedback,
+            {:saved, socket.assigns.data.stage_revision, :document}
+          ),
+        else: socket
+
+    {:noreply, result(socket, result)}
   end
 
   defp result(socket, {:ok, _}),
-    do: socket |> assign(:command_key, Ecto.UUID.generate()) |> load()
+    do: socket |> clear_flash(:error) |> assign(:command_key, Ecto.UUID.generate()) |> load()
 
   defp result(socket, {:error, reason}),
     do: socket |> load() |> put_flash(:error, InstantflowWeb.RuntimeErrors.message(reason))
+
+  defp saved_feedback(socket, field, stage_revision) do
+    if socket.assigns.data.family_correction do
+      assign(socket, :correction_feedback, {:saved, stage_revision, field.ref})
+    else
+      put_flash(socket, :info, "Alteração salva em #{field.label}.")
+    end
+  end
 
   defp editable_field(%{assigns: %{data: %{fields: fields}}}, ref),
     do: Enum.find(fields, &(&1.ref == ref and &1.editable?))
@@ -535,6 +590,11 @@ defmodule InstantflowWeb.ParticipantLive do
            presence: active_ref
          ) do
       {:ok, data} ->
+        socket =
+          if socket.assigns.data && socket.assigns.data.stage_revision != data.stage_revision,
+            do: clear_flash(socket, :info),
+            else: socket
+
         requested_page = socket.assigns.page_key
         editable = for field <- data.fields, field.editable?, do: field.ref
         drafts = Map.take(socket.assigns.drafts, editable)
@@ -798,6 +858,34 @@ defmodule InstantflowWeb.ParticipantLive do
           </p><p :if={@data.status} id="participant-status">
             {@data.status}
           </p>
+          <p
+            :if={@data.status && @correction_feedback == {:sent, @data.stage_revision}}
+            id="participant-correction-sent"
+            tabindex="-1"
+            phx-mounted={JS.focus()}
+            role="status"
+            class="flash info"
+          >
+            {FamilyCorrectionComponents.sent_message()}
+          </p>
+          <FamilyCorrectionComponents.instructions
+            :if={@data.family_correction}
+            id="participant-correction"
+            correction={@data.family_correction}
+            ticket_id={@record_id}
+          >
+            <p
+              :if={
+                match?({:saved, rev, _} when rev == @data.stage_revision, @correction_feedback) &&
+                  map_size(@drafts) == 0 && @uploads.document.entries == []
+              }
+              id="participant-correction-saved"
+              role="status"
+            >
+              Alteração salva. Reenvie a matrícula para a Secretaria revisar.
+            </p>
+            <.action_controls {assigns} />
+          </FamilyCorrectionComponents.instructions>
           <div id="participant-editing-summary" aria-live="polite">
             <p :if={MapSet.size(@peer_fields) > 0} class="presence-note">
               Há edição em outra sessão:
@@ -878,6 +966,14 @@ defmodule InstantflowWeb.ParticipantLive do
                         O formulário mudou. Compare o valor salvo com seu rascunho.
                       <% draft -> %>
                         Rascunho pendente nesta aba.
+                      <% @data.family_correction && @correction_feedback == {:saved, @data.stage_revision, field.ref} -> %>
+                        Alteração salva.
+                        <a
+                          :if={map_size(@drafts) == 0}
+                          href={"#participant-action-#{@data.family_correction.resubmit}"}
+                        >
+                          Ir para o reenvio
+                        </a>
                       <% true -> %>
                         Sem alterações pendentes.
                     <% end %>
@@ -937,6 +1033,7 @@ defmodule InstantflowWeb.ParticipantLive do
             :if={@data.uploads != []}
             for={@upload_form}
             id="participant-upload"
+            phx-change="select-document"
             phx-submit="upload"
           >
             <.input
@@ -947,12 +1044,36 @@ defmodule InstantflowWeb.ParticipantLive do
             />
             <.live_file_input upload={@uploads.document} />
             <button
+              :for={entry <- @uploads.document.entries}
+              :if={@data.family_correction}
+              type="button"
+              class="btn"
+              id={"participant-remove-file-#{entry.ref}"}
+              phx-click="remove-document-selection"
+              phx-value-ref={entry.ref}
+            >Remover seleção</button>
+            <button
               id="participant-upload-submit"
               class="btn"
               data-authoritative
               phx-disable-with="Enviando…"
             >Enviar documento</button>
           </.form>
+          <p
+            :if={
+              @data.family_correction &&
+                @correction_feedback == {:saved, @data.stage_revision, :document} &&
+                @uploads.document.entries == []
+            }
+            id="participant-document-saved"
+            role="status"
+          >
+            Documento anexado.
+            <a
+              :if={map_size(@drafts) == 0}
+              href={"#participant-action-#{@data.family_correction.resubmit}"}
+            >Ir para o reenvio</a>
+          </p>
           <div id="participant-documents" phx-update="stream">
             <article :for={{dom_id, doc} <- @streams.documents} id={dom_id}>
               <span>{doc.filename} · {Presentation.document_status(doc.status)}</span>
@@ -964,52 +1085,7 @@ defmodule InstantflowWeb.ParticipantLive do
               >Baixar</.link>
             </article>
           </div>
-          <p :if={map_size(@drafts) > 0} id="participant-actions-pending" role="status">
-            Salve ou descarte os campos pendentes antes de avançar.
-          </p>
-          <fieldset
-            :if={@has_actions?}
-            id="participant-action-controls"
-            disabled={map_size(@drafts) > 0}
-          >
-            <legend>Ações da etapa</legend>
-            <div id="participant-actions" phx-update="stream">
-              <.form
-                :for={{dom_id, action} <- @streams.actions}
-                for={@action_form}
-                id={dom_id}
-                phx-submit="transition"
-              >
-                <input type="hidden" name="action[edge]" value={action.id} />
-                <input
-                  type="hidden"
-                  name="detail_receipt"
-                  value={
-                    DetailReceipt.reference(
-                      @current_scope,
-                      @record_id,
-                      {:participant, @workflow_id, @page_key},
-                      :transition,
-                      @command_key
-                    )
-                  }
-                />
-                <input type="hidden" name="action[revision]" value={@data.revision} />
-                <.input
-                  :if={action.reason?}
-                  id={"participant-action-reason-#{action.id}"}
-                  field={@action_form[:reason]}
-                  label="Motivo"
-                />
-                <button
-                  id={"participant-action-#{action.id}"}
-                  class="btn"
-                  data-authoritative
-                  phx-disable-with="Confirmando…"
-                >{action.label}</button>
-              </.form>
-            </div>
-          </fieldset>
+          <.action_controls :if={!@data.family_correction} {assigns} />
           <div id="participant-messages" phx-update="stream">
             <article :for={{dom_id, message} <- @streams.messages} id={dom_id}>
               <h3>{message.label}</h3><p>Simulação · {Presentation.message_status(message.status)}</p>
@@ -1028,6 +1104,79 @@ defmodule InstantflowWeb.ParticipantLive do
         </section>
       <% end %>
     </Layouts.app>
+    """
+  end
+
+  defp action_controls(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :pending_file?,
+        assigns.data.family_correction != nil && assigns.uploads.document.entries != []
+      )
+
+    ~H"""
+    <p :if={map_size(@drafts) > 0} id="participant-actions-pending" role="status">
+      Salve ou descarte os campos pendentes antes de avançar.
+    </p>
+    <p :if={@pending_file?} id="participant-file-pending" role="status">
+      Envie ou remova o arquivo selecionado antes de reenviar a matrícula.
+    </p>
+    <fieldset
+      :if={@has_actions?}
+      id="participant-action-controls"
+      disabled={map_size(@drafts) > 0 || @pending_file?}
+    >
+      <legend class={if @data.family_correction, do: "sr-only"}>Ações da etapa</legend>
+      <div id="participant-actions" phx-update="stream">
+        <.form
+          :for={{dom_id, action} <- @streams.actions}
+          for={@action_form}
+          id={dom_id}
+          phx-submit="transition"
+        >
+          <input type="hidden" name="action[edge]" value={action.id} />
+          <input
+            type="hidden"
+            name="detail_receipt"
+            value={
+              DetailReceipt.reference(
+                @current_scope,
+                @record_id,
+                {:participant, @workflow_id, @page_key},
+                :transition,
+                @command_key
+              )
+            }
+          />
+          <input type="hidden" name="action[revision]" value={@data.revision} />
+          <.input
+            :if={action.reason?}
+            id={"participant-action-reason-#{action.id}"}
+            field={@action_form[:reason]}
+            label={if action.family_instruction?, do: "Motivo interno (obrigatório)", else: "Motivo"}
+          />
+          <.input
+            :if={action.family_instruction?}
+            type="textarea"
+            id={"participant-family-instruction-#{action.id}"}
+            field={@action_form[:family_instruction]}
+            label="Orientação para a família (obrigatória)"
+            required
+            maxlength="2000"
+          />
+          <button
+            id={"participant-action-#{action.id}"}
+            class={[
+              "btn",
+              @data.family_correction && action.id == @data.family_correction.resubmit && "primary"
+            ]}
+            data-authoritative
+            phx-disable-with="Confirmando…"
+          >{action.label}</button>
+        </.form>
+      </div>
+    </fieldset>
     """
   end
 end
