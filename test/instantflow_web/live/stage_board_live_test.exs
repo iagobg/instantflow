@@ -116,6 +116,8 @@ defmodule InstantflowWeb.StageBoardLiveTest do
     for view <- [board, peer] do
       assert has_element?(view, "#board-column-purchase #open-process-record-#{id}")
       assert has_element?(view, "#board-empty-finance")
+      assert has_element?(view, "#board-count-change[role=status]", "0 casos")
+      assert has_element?(view, "#board-count-change[role=status]", "1 caso")
       refute has_element?(view, "#board-column-finance #open-process-record-#{id}")
     end
 
@@ -252,7 +254,13 @@ defmodule InstantflowWeb.StageBoardLiveTest do
     |> render_submit()
 
     assert has_element?(board, "#board-loaded-count", "1 exibidos de 1")
-    assert has_element?(board, "#board-selected-stage12[tabindex='-1']")
+
+    assert has_element?(
+             board,
+             "#board-selected-stage12[tabindex='-1'][aria-describedby='board-count-stage12']"
+           )
+
+    refute has_element?(board, "[id^='board-count-'][aria-live]")
     assert has_element?(board, "#board-column-stage12 #open-process-record-#{id}")
     assert has_element?(board, "#record_filter_stage option[value='stage1']", "(1)")
     assert has_element?(board, "#record_filter_stage option[value='stage12'][selected]", "(1)")

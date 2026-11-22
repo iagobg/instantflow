@@ -245,7 +245,7 @@ defmodule InstantflowWeb.ProcessComponents do
       </p>
       <.record_metrics :if={@record_view_type != "board"} {assigns} />
       <p
-        :if={@record_view_type != "board" || @record_urgent > 0}
+        :if={!@records_loading? && (@record_view_type != "board" || @record_urgent > 0)}
         id="process-urgency-status"
         role="status"
         aria-live="polite"
@@ -437,6 +437,9 @@ defmodule InstantflowWeb.ProcessComponents do
           )
         }
       />
+      <p id="board-count-change" class="sr-only" role="status" aria-atomic="true">
+        {@board_count_notice}
+      </p>
       <div :if={@stage_board.version}>
         <h3 id="board-version" data-version-id={@stage_board.version.id}>
           Versão {@stage_board.version.number}
@@ -488,9 +491,18 @@ defmodule InstantflowWeb.ProcessComponents do
               aria-labelledby={"board-heading-#{column.id}"}
             >
               <div class="board-stage-title">
-                <h4 id={"board-heading-#{column.id}"} tabindex="-1">
+                <h4
+                  id={"board-heading-#{column.id}"}
+                  tabindex="-1"
+                  aria-describedby={"board-count-#{column.id}"}
+                >
                   <%= if @record_form[:stage].value == column.id do %>
-                    <span id={"board-selected-#{column.id}"} tabindex="-1" phx-mounted={JS.focus()}>
+                    <span
+                      id={"board-selected-#{column.id}"}
+                      tabindex="-1"
+                      aria-describedby={"board-count-#{column.id}"}
+                      phx-mounted={JS.focus()}
+                    >
                       {column.label}
                     </span>
                   <% else %>
@@ -508,7 +520,7 @@ defmodule InstantflowWeb.ProcessComponents do
                   }
                 >Ver caminhos</.link>
               </div>
-              <p id={"board-count-#{column.id}"} class="small-text" aria-live="polite">
+              <p id={"board-count-#{column.id}"} class="small-text">
                 <span :if={column.initial? || column.terminal?}>{if column.initial?, do: "Inicial "}{if column.terminal?, do: "Final"} · </span>{column.loaded} exibidos de {column.total} correspondentes
               </p>
               <p :if={column.total == 0} id={"board-empty-#{column.id}"}>

@@ -62,6 +62,7 @@ defmodule InstantflowWeb.ProcessLive do
        record_view: nil,
        stage_board: Instantflow.WorkflowRuntime.StageBoards.empty(),
        board_columns: [],
+       board_count_notice: nil,
        board_review: nil,
        board_action_ids: MapSet.new(),
        record_view_page: 1,
@@ -1139,6 +1140,7 @@ defmodule InstantflowWeb.ProcessLive do
 
     socket
     |> assign(
+      board_count_notice: count_notice(socket.assigns, board, columns),
       stage_board: Map.drop(board, [:rows, :columns]),
       board_columns: columns,
       board_action_ids: MapSet.new(for row <- board.rows, row.actionable?, do: row.id),
@@ -1179,6 +1181,26 @@ defmodule InstantflowWeb.ProcessLive do
       if(selected && selected.type == "board", do: [], else: result.rows),
       reset: true
     )
+  end
+
+  # Avoid announcing every column when a board first opens or changes window.
+  # Use only current, authorized labels when totals in the displayed board change.
+  defp count_notice(assigns, board, columns) do
+    old = assigns.stage_board
+    previous = Map.new(assigns.board_columns, &{&1.id, &1.total})
+
+    if board.version && old.version == board.version && old.source == board.source &&
+         Enum.map(assigns.board_columns, & &1.id) == Enum.map(columns, & &1.id) do
+      changed = Enum.filter(columns, &(previous[&1.id] != &1.total))
+
+      if changed == [] do
+        assigns.board_count_notice
+      else
+        Enum.map_join(changed, ". ", fn column ->
+          "#{column.label} · #{column.total} " <> if(column.total == 1, do: "caso", else: "casos")
+        end)
+      end
+    end
   end
 
   defp load_ticket_search(socket) do
