@@ -13,7 +13,7 @@ Each p95 is nearest-rank across ten serial reads or connected reloads on loopbac
 
 ## Matched comparison
 
-The original fixture at `790b632` and the release candidate both held 30 accessible processes and 32 drafts. The release run used the desktop and phone viewport dimensions, both color schemes, installed Chromium and disposable PostgreSQL setup used for the earlier comparison. The board implementation included the release controls from `5058858`. The broader integrated working tree also contained the concurrent staff receipt and screen-reader refinements. [Baseline capture](../before.json) · [Earlier post-redesign capture](../after.json) · [Release capture](dense.json)
+The original fixture at `790b632` and the release candidate both held 30 accessible processes and 32 drafts. The release run used the desktop and phone viewport dimensions, both color schemes, installed Chromium and disposable PostgreSQL setup used for the earlier comparison. Application revision `f8f6653` freezes the board controls, detail receipt handling and screen-reader refinements verified in this increment. The comparison used the board controls introduced at `5058858`. The screen-reader run used the final announcement behavior. [Baseline capture](../before.json) · [Earlier post-redesign capture](../after.json) · [Release capture](dense.json)
 
 | Dense fixture | Before | Earlier redesign | Release |
 | --- | ---: | ---: | ---: |

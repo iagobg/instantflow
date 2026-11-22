@@ -1,6 +1,6 @@
 # Per-process boards and live collaboration
 
-[Sprint index](sprint_index.md) · In progress · 21 November 2026 · 6 of 8 milestones accepted (1–6)
+[Sprint index](sprint_index.md) · In progress · 21 November 2026 · 7 of 8 milestones accepted (1–7)
 
 A coordinator opens Compras, sees the purchase requests they may access, reviews one card, requests a correction with a reason, and sees the card move on both colleagues’ screens. A family correcting the request can tell what it has saved and recover from a concurrent edit. These are the two end-to-end journeys for this increment.
 
@@ -132,11 +132,13 @@ At 390 × 844, a keyboard user followed a publication error to its control and c
 
 ## 7. Verify and release in increments
 
-- [ ] Run focused LiveView regressions per milestone, real independent-connection races for mutations, and two actual browser sessions for presence, focus, drag, disconnect, and reconciliation. Cover desktop, phone width, keyboard only, touch, both themes, and screen-reader announcements. Run `mix precommit` and the asset build on the integrated candidate.
-- [ ] Compare the Milestone 1 fixture and measurements on the same environment. Exercise empty, dense, historical, and permission-restricted boards. Record query counts, fetched rows/bytes, visible completion p95, and shared-record refresh work. Apply the repository’s applicable read budgets. Investigate regressions against the matching baseline before expanding rollout. [Existing performance evidence](../docs/current-benchmark-report-2026-11-07.md) · [Release gates](../docs/release-gates.md)
-- [ ] Make board reading, card actions, and drag independently releasable. Rehearse reverting the new entry and action affordances to the existing list/detail routes while preserving acknowledged transitions, receipts, published definitions, and open ticket URLs. Freeze a revision with before/after evidence and the remaining defects.
+- [x] Run focused LiveView regressions per milestone, real independent-connection races for mutations, and two actual browser sessions for presence, focus, drag, disconnect, and reconciliation. Cover desktop, phone width, keyboard only, touch, both themes, and screen-reader announcements. Run `mix precommit` and the asset build on the integrated candidate.
+- [x] Compare the Milestone 1 fixture and measurements on the same environment. Exercise empty, dense, historical, and permission-restricted boards. Record query counts, fetched rows/bytes, visible completion p95, and shared-record refresh work. Apply the repository’s applicable read budgets. Investigate regressions against the matching baseline before expanding rollout. [Existing performance evidence](../docs/current-benchmark-report-2026-11-07.md) · [Release gates](../docs/release-gates.md)
+- [x] Make board reading, card actions, and drag independently releasable. Rehearse reverting the new entry and action affordances to the existing list/detail routes while preserving acknowledged transitions, receipts, published definitions, and open ticket URLs. Freeze a revision with before/after evidence and the remaining defects.
 
 **Exit evidence.** One scripted journey finds a late-stage case, identifies another editor, survives a connection interruption, and completes a permitted action exactly once. Repeat as a restricted viewer and after revocation. Engineering acceptance requires passing functional, access, accessibility, and performance checks.
+
+**Verified candidate `f8f6653`.** The integrated `mix precommit` run passed 584 tests with zero failures (seed 26130), and `mix assets.deploy` passed. The four measured board profiles met their local read and visible-completion budgets. A shared save reached two boards and a read-only ticket detail in 198 ms. That single whole-system observation issued 364 SQL statements. Database cost with larger groups of observers remains a follow-up. Orca spoke the changed stage counts and connection states once and was silent on unchanged refreshes. [Performance and access evidence](../docs/evidence/process-boards/release/verification.md) · [Screen-reader evidence](../docs/evidence/process-boards/screen-reader.md) · [Rollout controls](../docs/stage-boards.md#rollout-and-rollback)
 
 ## 8. Observe independent use and hand off pilot work
 
