@@ -129,6 +129,29 @@ defmodule InstantflowWeb.TemplateLive do
 
   def handle_event("new-budget-binding", _, socket), do: {:noreply, socket}
 
+  def handle_event(
+        "new-private-section",
+        _,
+        %{assigns: %{draft: %{published_version_id: nil}}} = socket
+      ) do
+    form =
+      Authoring.form()
+      |> Ecto.Changeset.change(%{
+        classification: "restricted",
+        assignment_enabled: true,
+        assignee_only: true
+      })
+      |> to_form(as: :item)
+
+    {:noreply,
+     socket
+     |> select_item("sections", nil, nil)
+     |> assign(item_form: form)
+     |> focus_control("item_key")}
+  end
+
+  def handle_event("new-private-section", _, socket), do: {:noreply, socket}
+
   def handle_event("edit", %{"collection" => c, "parent" => p, "key" => key}, socket) do
     if c in Authoring.collections() and valid_parent?(socket.assigns.draft.definition, c, p),
       do: {:noreply, select_item(socket, c, p, key)},
@@ -794,6 +817,12 @@ defmodule InstantflowWeb.TemplateLive do
       participant_audience_options: participant_audience_options(d),
       communication_options:
         Enum.map(Map.get(d, "communications", []), &{&1["label"], &1["key"]}),
+      assignment_options:
+        for(
+          section <- d["sections"],
+          section["assignment"],
+          do: {section["label"], section["key"]}
+        ),
       relationship_options: Enum.map(Map.get(d, "participants", []), &{&1["label"], &1["key"]}),
       budget_binding_options:
         for(
@@ -1030,6 +1059,11 @@ defmodule InstantflowWeb.TemplateLive do
     assign(socket,
       collection: c,
       collection_label: @labels[c],
+      custom_assignment_managers:
+        Enum.any?(
+          get_in(item, ["assignment", "managers"]) || [],
+          &(&1["scope"] not in ~w(assigned_department workflow_department))
+        ),
       parent: p,
       original: key,
       picker:
@@ -1528,6 +1562,16 @@ defmodule InstantflowWeb.TemplateLive do
               if Map.has_key?(@pending_forms, "item"), do: "Descartar as alterações do item atual?"
             }
           >Adicionar vínculo de orçamento</button>
+          <button
+            :if={is_nil(@draft.published_version_id)}
+            type="button"
+            class="btn"
+            id="new-private-section"
+            phx-click="new-private-section"
+            data-confirm={
+              if Map.has_key?(@pending_forms, "item"), do: "Descartar as alterações do item atual?"
+            }
+          >Adicionar seção privativa por responsável</button>
           <.link
             :if={Instantflow.WorkflowCatalog.Capabilities.enabled?(@draft.definition, "finance")}
             id="configure-process-budgets"
@@ -1686,6 +1730,15 @@ defmodule InstantflowWeb.TemplateLive do
                   options={[{"Interna", "internal"}, {"Restrita", "restricted"}]}
                 />
               </div>
+              <InstantflowWeb.AssignmentAuthoringComponents.section
+                :if={@collection == "sections"}
+                form={@item_form}
+                roles={@role_options}
+                departments={@department_bindings}
+                fixed_department_options={@fixed_department_options}
+                custom_managers={@custom_assignment_managers}
+                stages={@stage_options}
+              />
               <div :if={@collection == "fields"}>
                 <.input
                   field={@item_form[:type]}
@@ -1717,31 +1770,74 @@ defmodule InstantflowWeb.TemplateLive do
                   field={@item_form[:reference_relationship]}
                   label="Chave do relacionamento de referência"
                 />
-                <.input
-                  field={@item_form[:document_reviewers]}
-                  type="select"
-                  multiple
-                  label="Papéis revisores (apenas para documento privado)"
-                  options={@role_options}
-                />
-                <.input
-                  field={@item_form[:document_department]}
-                  label="Chave do departamento revisor do documento"
-                />
-                <.input
-                  field={@item_form[:document_max_bytes]}
-                  type="number"
-                  label="Limite do documento em bytes"
-                  min="1"
-                  max="5242880"
-                />
-                <.input
-                  field={@item_form[:document_media_types]}
-                  type="select"
-                  multiple
-                  label="Formatos do documento"
-                  options={[{"PDF", "application/pdf"}, {"PNG", "image/png"}, {"JPEG", "image/jpeg"}]}
-                />
+                <fieldset
+                  id="document-review-settings"
+                  hidden={@item_form[:type].value != "attachment"}
+                >
+                  <legend>Revisão do documento</legend>
+                  <.input
+                    field={@item_form[:document_reviewer_scope]}
+                    type="select"
+                    label="Quem pode revisar o documento"
+                    options={
+                      [
+                        {"Papéis em um departamento", "workflow_department"},
+                        {"Pessoa atribuída a uma seção", "assigned_user"}
+                      ] ++
+                        if(@item_form[:document_reviewer_scope].value == "custom",
+                          do: [{"Manter revisores existentes", "custom"}],
+                          else: []
+                        )
+                    }
+                  />
+                  <div :if={@item_form[:document_reviewer_scope].value == "assigned_user"}>
+                    <.input
+                      field={@item_form[:document_assignment_key]}
+                      type="select"
+                      label="Atribuição responsável pela revisão"
+                      options={@assignment_options}
+                      prompt="Escolha a seção com atribuição"
+                      required={@item_form[:type].value == "attachment"}
+                    />
+                    <p :if={@assignment_options == []}>
+                      Configure a atribuição de uma pessoa na seção antes de selecionar o revisor.
+                    </p>
+                  </div>
+                  <div :if={@item_form[:document_reviewer_scope].value == "workflow_department"}>
+                    <.input
+                      field={@item_form[:document_reviewers]}
+                      type="select"
+                      multiple
+                      label="Papéis revisores"
+                      options={@role_options}
+                    />
+                    <.input
+                      field={@item_form[:document_department]}
+                      type="select"
+                      label="Departamento revisor"
+                      options={@department_bindings}
+                      prompt="Selecione o departamento"
+                    />
+                  </div>
+                  <.input
+                    field={@item_form[:document_max_bytes]}
+                    type="number"
+                    label="Limite do documento em bytes"
+                    min="1"
+                    max="5242880"
+                  />
+                  <.input
+                    field={@item_form[:document_media_types]}
+                    type="select"
+                    multiple
+                    label="Formatos do documento"
+                    options={[
+                      {"PDF", "application/pdf"},
+                      {"PNG", "image/png"},
+                      {"JPEG", "image/jpeg"}
+                    ]}
+                  />
+                </fieldset>
               </div>
               <div :if={@collection == "access"}>
                 <.input field={@item_form[:role]} type="select" label="Papel" options={@role_options} /><.input
@@ -1764,6 +1860,21 @@ defmodule InstantflowWeb.TemplateLive do
                   options={@stage_options}
                 />
               </div>
+              <.input
+                :if={@collection == "access" && @item_form[:scope].value == "assigned_user"}
+                field={@item_form[:assignment_key]}
+                type="select"
+                label="Seção que define a pessoa atribuída"
+                options={@assignment_options}
+                prompt="Selecione uma atribuição"
+                required
+              />
+              <p :if={
+                @collection == "access" && @item_form[:scope].value == "assigned_user" &&
+                  @assignment_options == []
+              }>
+                Configure primeiro uma seção com responsável por registro.
+              </p>
               <.input
                 :if={@collection == "access"}
                 field={@item_form[:relationship]}

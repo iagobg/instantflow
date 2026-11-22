@@ -14,6 +14,13 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
     scope: :string,
     department_binding: :string,
     assignment_key: :string,
+    assignment_enabled: :boolean,
+    assignee_role: :string,
+    assignee_department: :string,
+    assignment_managers: {:array, :string},
+    assignment_stages: {:array, :string},
+    assignee_only: :boolean,
+    assignee_edit_stages: {:array, :string},
     relationship: :string,
     recipient_relationship: :string,
     message_fields: {:array, :string},
@@ -22,6 +29,8 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
     candidate_roles: {:array, :string},
     reference_target: :string,
     reference_relationship: :string,
+    document_reviewer_scope: :string,
+    document_assignment_key: :string,
     document_reviewers: {:array, :string},
     document_department: :string,
     document_max_bytes: :integer,
@@ -76,6 +85,9 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
 
   def form(item \\ %{}, definition \\ nil) do
     positive_fields = positive_guard_fields(item["guard"], definition)
+    assignment = item["assignment"]
+    private_access = private_assignee_access(item)
+    reviewers = get_in(item, ["document_policy", "reviewers"]) || []
 
     data = %{
       key: item["key"],
@@ -91,6 +103,14 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
           get_in(item, ["managers", Access.at(0), "department_binding"]) ||
           get_in(item, ["release_actors", Access.at(0), "department_binding"]),
       assignment_key: item["assignment_key"],
+      assignment_enabled: assignment != nil,
+      assignee_role: assignment["role"],
+      assignee_department: assignment["department_binding"],
+      assignment_stages: assignment["stages"] || [],
+      assignment_managers:
+        for(actor <- assignment["managers"] || [], key = manager_key(actor), do: key),
+      assignee_only: private_access != nil,
+      assignee_edit_stages: (private_access && private_access["edit_stages"]) || [],
       relationship: item["relationship"],
       recipient_relationship: item["recipient_relationship"],
       message_fields: Enum.filter(item["fields"] || [], &is_binary/1),
@@ -99,8 +119,9 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
       candidate_roles: item["candidate_roles"] || [],
       reference_target: get_in(item, ["reference", "target"]),
       reference_relationship: get_in(item, ["reference", "relationship"]),
-      document_reviewers:
-        for(a <- get_in(item, ["document_policy", "reviewers"]) || [], do: a["role"]),
+      document_reviewer_scope: document_reviewer_scope(reviewers, definition),
+      document_assignment_key: get_in(reviewers, [Access.at(0), "assignment_key"]),
+      document_reviewers: for(a <- reviewers, a["scope"] == "workflow_department", do: a["role"]),
       document_department:
         get_in(item, ["document_policy", "reviewers", Access.at(0), "department_binding"]),
       document_max_bytes: get_in(item, ["document_policy", "max_bytes"]) || 5_242_880,
@@ -171,8 +192,12 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
 
     current = items(definition, collection, parent)
     old = Enum.find(current, &(identity(&1, collection) == original_key)) || %{}
-    # Older forms can omit newly introduced financial and routing controls.
-    source = if collection in ~w(transitions bindings), do: form(old, definition), else: form()
+    # Editing metadata must preserve policies omitted by older or partial forms.
+    source =
+      if collection in ~w(transitions bindings fields sections),
+        do: form(old, definition),
+        else: form()
+
     changeset = Ecto.Changeset.cast(source, params, Map.keys(@types))
 
     if changeset.valid? do
@@ -263,6 +288,44 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
     end
   end
 
+  defp validate_edit("sections", old, %{"assignment" => spec} = section, d) do
+    roles = Enum.map(d["role_requirements"], & &1["key"])
+    stages = Enum.map(d["stages"], & &1["key"])
+
+    assignee = %{
+      "scope" => "workflow_department",
+      "role" => spec["role"],
+      "department_binding" => spec["department_binding"]
+    }
+
+    private_access = private_assignee_access(section)
+
+    cond do
+      spec != old["assignment"] and not Definition.valid_actor?(assignee, roles, d) ->
+        {:error,
+         {:invalid_definition,
+          ["Escolha um papel e um departamento do processo para a pessoa atribuída."]}}
+
+      spec != old["assignment"] and
+          (spec["managers"] == [] or
+             not Enum.all?(spec["managers"], &Definition.valid_actor?(&1, roles, d))) ->
+        {:error, {:invalid_definition, ["Selecione quem pode atribuir uma pessoa a esta seção."]}}
+
+      spec != old["assignment"] and
+          (spec["stages"] == [] or not Enum.all?(spec["stages"], &(&1 in stages))) ->
+        {:error,
+         {:invalid_definition, ["Selecione as etapas em que é possível fazer a atribuição."]}}
+
+      private_access && private_access != private_assignee_access(old) &&
+          not Enum.all?(private_access["edit_stages"], &(&1 in stages)) ->
+        {:error,
+         {:invalid_definition, ["Escolha etapas existentes para editar as notas privadas."]}}
+
+      true ->
+        :ok
+    end
+  end
+
   defp validate_edit(_, _, _, _), do: :ok
 
   def move_stage(definition, key, direction) when direction in ["up", "down"] do
@@ -328,7 +391,13 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
     end)
   end
 
-  defp put_items(d, "roles", _, items), do: Map.put(d, "role_requirements", items)
+  defp put_items(d, "roles", _, items) do
+    roles = MapSet.new(items, & &1["key"])
+
+    d
+    |> Map.put("role_requirements", items)
+    |> update_in(["creation", "roles"], &Enum.filter(&1, fn role -> role in roles end))
+  end
 
   defp put_items(d, "communications", _, items) do
     d
@@ -410,54 +479,66 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
     Map.put(base(v), "type", type)
   end
 
-  defp build("sections", v, old, _),
-    do:
-      Map.merge(
-        Map.take(old, ["assignment"]),
-        Map.merge(base(v), %{
-          "classification" => v.classification,
-          "fields" => old["fields"] || [],
-          "access" =>
-            old["access"] ||
-              [
-                %{
-                  "role" => "requester",
-                  "scope" => "requester",
-                  "read" => true,
-                  "edit_stages" => []
-                }
-              ]
-        })
-      )
+  defp build("sections", v, old, _) do
+    access =
+      old["access"] ||
+        [%{"role" => "requester", "scope" => "requester", "read" => true, "edit_stages" => []}]
 
-  defp build("fields", v, old, _) do
+    section =
+      Map.merge(base(v), %{
+        "classification" => v.classification,
+        "fields" => old["fields"] || [],
+        "access" => access
+      })
+
+    if v.assignment_enabled do
+      assignment = %{
+        "role" => v.assignee_role,
+        "department_binding" => v.assignee_department,
+        "stages" => v.assignment_stages,
+        "managers" => assignment_managers(old["assignment"], v.assignment_managers)
+      }
+
+      section = Map.put(section, "assignment", assignment)
+
+      if v.assignee_only do
+        %{
+          section
+          | "classification" => "restricted",
+            "access" => [
+              %{
+                "role" => v.assignee_role,
+                "scope" => "assigned_user",
+                "assignment_key" => v.key,
+                "read" => true,
+                "edit_stages" => v.assignee_edit_stages
+              }
+            ]
+        }
+      else
+        section
+      end
+    else
+      section
+    end
+  end
+
+  defp build("fields", v, old, definition) do
     field = Map.put(base(v), "type", v.type)
 
     cond do
-      v.type == "attachment" and v.document_reviewers != [] ->
-        old_policy = old["document_policy"]
+      v.type == "attachment" ->
+        case document_actors(v, old, definition) do
+          [] ->
+            field
 
-        policy =
-          if old_policy &&
-               Enum.any?(old_policy["reviewers"], &(&1["scope"] != "workflow_department")) do
-            old_policy
-          else
-            %{
-              "reviewers" =>
-                Enum.map(
-                  v.document_reviewers,
-                  &%{
-                    "role" => &1,
-                    "scope" => "workflow_department",
-                    "department_binding" => v.document_department
-                  }
-                ),
+          reviewers ->
+            Map.put(field, "document_policy", %{
+              "reviewers" => reviewers,
               "max_bytes" => v.document_max_bytes,
               "media_types" => v.document_media_types
-            }
-          end
-
-        Map.put(field, "document_policy", policy)
+            })
+        end
 
       v.type == "directory_reference" and v.reference_target not in [nil, ""] ->
         Map.put(field, "reference", %{
@@ -574,6 +655,99 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
     if v.department_binding in [nil, ""],
       do: item,
       else: Map.put(item, "department_binding", v.department_binding)
+  end
+
+  defp document_reviewer_scope([], _definition), do: "workflow_department"
+
+  defp document_reviewer_scope(
+         [%{"scope" => "assigned_user", "role" => role, "assignment_key" => key}],
+         definition
+       ) do
+    if assigned_role(definition, key) == role, do: "assigned_user", else: "custom"
+  end
+
+  defp document_reviewer_scope(reviewers, _definition) do
+    case Enum.uniq_by(reviewers, &{&1["scope"], &1["department_binding"]}) do
+      [%{"scope" => "workflow_department"}] -> "workflow_department"
+      _ -> "custom"
+    end
+  end
+
+  defp document_actors(%{document_reviewer_scope: "custom"}, old, _) do
+    old["document_policy"]["reviewers"] || raise ArgumentError
+  end
+
+  defp document_actors(
+         %{document_reviewer_scope: "assigned_user", document_assignment_key: key},
+         _,
+         definition
+       ) do
+    role = assigned_role(definition, key) || raise ArgumentError
+    [%{"scope" => "assigned_user", "role" => role, "assignment_key" => key}]
+  end
+
+  defp document_actors(%{document_reviewer_scope: "workflow_department"} = values, _, _) do
+    for role <- values.document_reviewers do
+      %{
+        "scope" => "workflow_department",
+        "role" => role,
+        "department_binding" => values.document_department
+      }
+    end
+  end
+
+  defp assigned_role(definition, key) do
+    section = Enum.find((definition || %{})["sections"] || [], &(&1["key"] == key))
+    get_in(section, ["assignment", "role"])
+  end
+
+  defp private_assignee_access(%{
+         "classification" => "restricted",
+         "key" => key,
+         "assignment" => %{"role" => role},
+         "access" => [
+           %{"scope" => "assigned_user", "role" => role, "assignment_key" => key, "read" => true} =
+             access
+         ]
+       }),
+       do: access
+
+  defp private_assignee_access(_), do: nil
+
+  defp manager_key(%{
+         "scope" => "workflow_department",
+         "role" => role,
+         "department_binding" => dep
+       }),
+       do: "#{role}:#{dep}"
+
+  defp manager_key(%{"scope" => "assigned_department", "role" => role}), do: "#{role}:"
+  defp manager_key(_), do: nil
+
+  defp assignment_managers(previous, keys) do
+    # Keep unrepresented imported actors and stable order for untouched declarations.
+    kept =
+      Enum.filter(previous["managers"] || [], fn actor ->
+        key = manager_key(actor)
+        is_nil(key) or key in keys
+      end)
+
+    added =
+      for key <- keys -- Enum.map(kept, &manager_key/1) do
+        case String.split(key, ":", parts: 2) do
+          [role, ""] ->
+            %{"role" => role, "scope" => "assigned_department"}
+
+          [role, department] ->
+            %{
+              "role" => role,
+              "scope" => "workflow_department",
+              "department_binding" => department
+            }
+        end
+      end
+
+    kept ++ added
   end
 
   defp put_finance(item, %{finance_operation: nil}, _), do: item

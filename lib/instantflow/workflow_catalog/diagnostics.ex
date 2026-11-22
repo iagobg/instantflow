@@ -40,7 +40,8 @@ defmodule Instantflow.WorkflowCatalog.Diagnostics do
       |> Enum.flat_map(fn {s, i} ->
         path = "modelo.sections[#{i}].access"
 
-        document_errors(s["fields"], d, roles, "modelo.sections[#{i}].fields") ++
+        assignment_errors(s["assignment"], d, roles, stages, "modelo.sections[#{i}].assignment") ++
+          document_errors(s["fields"], d, roles, "modelo.sections[#{i}].fields") ++
           directory_errors(s["fields"], d, "modelo.sections[#{i}].fields") ++
           actor_errors(s["access"], roles, d, path) ++
           (s["access"]
@@ -152,6 +153,20 @@ defmodule Instantflow.WorkflowCatalog.Diagnostics do
     end)
   end
 
+  defp assignment_errors(nil, _, _, _, _), do: []
+
+  defp assignment_errors(spec, definition, roles, stages, path) do
+    references([spec["role"]], roles, path <> ".role") ++
+      binding_reference(
+        spec["department_binding"],
+        "department",
+        definition,
+        path <> ".department_binding"
+      ) ++
+      references(spec["stages"], stages, path <> ".stages") ++
+      actor_errors(spec["managers"], roles, definition, path <> ".managers")
+  end
+
   defp actor_errors(actors, roles, d, path) do
     actors
     |> Enum.with_index()
@@ -167,6 +182,15 @@ defmodule Instantflow.WorkflowCatalog.Diagnostics do
               [actor["relationship"]],
               Enum.map(Map.get(d, "participants", []), & &1["key"]),
               path <> "[#{i}].relationship"
+            ),
+          else: []
+        ) ++
+        if(actor["scope"] == "assigned_user",
+          do:
+            references(
+              [actor["assignment_key"]],
+              for(s <- d["sections"], s["assignment"], do: s["key"]),
+              path <> "[#{i}].assignment_key"
             ),
           else: []
         ) ++

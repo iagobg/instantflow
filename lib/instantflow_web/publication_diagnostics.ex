@@ -117,6 +117,11 @@ defmodule InstantflowWeb.PublicationDiagnostics do
 
   defp item_target(_, _, _, _), do: advanced()
 
+  defp item_field("sections", ["assignment", "role"]), do: "assignee_role"
+  defp item_field("sections", ["assignment", "department_binding"]), do: "assignee_department"
+  defp item_field("sections", ["assignment", "stages"]), do: "assignment_stages"
+  defp item_field("sections", ["assignment", "managers" | _]), do: "assignment_managers"
+
   defp item_field("stages", [flag]) when flag in ~w(initial terminal), do: flag
 
   defp item_field("transitions", ["finance", field])
@@ -129,15 +134,15 @@ defmodule InstantflowWeb.PublicationDiagnostics do
     do: field
 
   defp item_field("access", [field])
-       when field in ~w(role edit_stages scope relationship department_binding), do: field
+       when field in ~w(role edit_stages scope relationship department_binding assignment_key),
+       do: field
 
   defp item_field("fields", ["reference", "relationship"]), do: "reference_relationship"
   defp item_field("fields", ["reference", "target"]), do: "reference_target"
 
-  defp item_field("fields", ["document_policy", "reviewers", _, "department_binding"]),
-    do: "document_department"
-
-  defp item_field("fields", ["document_policy" | _]), do: "document_reviewers"
+  # A dangling assignment or mixed policy opens in the existing-reviewers mode.
+  # The scope selector is visible in every mode and lets the author repair it.
+  defp item_field("fields", ["document_policy" | _]), do: "document_reviewer_scope"
   defp item_field("participants", ["candidate_roles"]), do: "candidate_roles"
   defp item_field("participants", ["managers", _, "department_binding"]), do: "department_binding"
   defp item_field("participants", ["managers" | _]), do: "manager_roles"
