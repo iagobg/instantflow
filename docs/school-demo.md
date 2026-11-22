@@ -82,6 +82,22 @@ The fictional allocation is R$ 10.000,00. Each case has a title, justification, 
 4. Sign in as the teacher in another session. Only the notebook requisition appears. Submit it. The teacher cannot approve, reserve funds or discover the other purchases.
 5. Return to the administrator’s session to see the update. This preliminary walkthrough exercised the D03 board. D04 covered full visual acceptance.
 
+### Build purchasing approvals from a blank form
+
+In **Criar um processo**, start with a form. Add the requested amount as a BRL money field and the ordered and received quantities as separate integer fields. Create the review, purchasing and receiving stages, roles and department bindings. Under **Formulário e regras do processo**, choose **Adicionar vínculo de orçamento**. Save the binding, then select its local account under **Pessoas e permissões**. The school demo uses a funded account in Financeiro.
+
+In the transition editor, choose the approving role and the department that receives the ticket after each decision. To match the demo, require a description, justification, amount and quantity at submission. Choose **Todos os campos selecionados maiores que zero** for the amount and quantity. Coordination approves the request and routes it to Financeiro.
+
+| Transition | Choice under **Orçamento da transição** | Inputs and authority |
+| --- | --- | --- |
+| Financial approval → purchase | **Reservar saldo** | Select the budget and the BRL amount. The approver holds the finance grant in the account’s department. The requester cannot reserve their own funds. Route the ticket to Operações. |
+| Purchase → receiving | **Registrar despesa da reserva** | Operações confirms the order reference. Use the same budget and amount field as the reservation. |
+| Receiving → completed | **Conferir recebimento** | Select the same budget and the two quantity fields. Full receipt is required. |
+| Cancel or return for renewed review before posting | **Liberar reserva** | Require a reason. On a return to the initial stage, select the sections to clear under **Invalidação explícita nesta transição** and route back to Coordenação. |
+| Reverse a posted purchase | **Estornar despesa** | Select the reverser role in Financeiro under **Papéis autorizados em um departamento fixo**. Map it to the local reversal grant. The reversal requires a reason and a different person from the requester. |
+
+Funding is a separate operation. An authorized allocator can fund a new local account before the first reservation. To check the workflow, follow an approved purchase through posting and receipt, then compare the reserved, spent and available balances after a cancellation or reversal.
+
 ## Enrollments, trips and incidents (D01)
 
 | Process | Initial distribution in the primary publication |

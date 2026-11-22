@@ -260,7 +260,7 @@ defmodule Instantflow.WorkflowCatalog.Definition do
         end) and
         Enum.all?(d["transitions"], fn t ->
           CalculationContract.spec?(t["calculation"], d) and calculation_flow?(t, d) and
-            finance_spec?(t["finance"], d) and t["from"] in stages and t["to"] in stages and
+            valid_finance?(t["finance"], d) and t["from"] in stages and t["to"] in stages and
             Enum.all?(t["actors"], &valid_actor?(&1, roles, d)) and
             (not Map.has_key?(t, "department_binding") or
                Enum.any?(
@@ -291,12 +291,14 @@ defmodule Instantflow.WorkflowCatalog.Definition do
             end)))
   end
 
-  defp finance_spec?(nil, _), do: true
+  @doc false
+  def valid_finance?(nil, _), do: true
 
-  defp finance_spec?(spec, d) do
+  def valid_finance?(spec, d) do
     fields = fields(d)
 
-    Capabilities.enabled?(d, "finance") and
+    spec["operation"] in ~w(reserve post release reverse complete) and
+      Capabilities.enabled?(d, "finance") and
       Enum.any?(d["bindings"], &(&1["type"] == "budget" and &1["key"] == spec["account_binding"])) and
       (spec["operation"] not in ~w(reserve post) or
          (get_in(fields, [spec["amount_field"], "type"]) == "money" and

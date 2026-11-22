@@ -24,7 +24,7 @@ defmodule InstantflowWeb.TemplateLive do
     "access" => "Permissão de seção",
     "actions" => "Ação simulada",
     "roles" => "Papel simbólico",
-    "bindings" => "Vínculo de departamento",
+    "bindings" => "Vínculo de departamento ou orçamento",
     "views" => "Visualização",
     "participants" => "Relacionamento verificado",
     "communications" => "Comunicação selecionada"
@@ -112,6 +112,22 @@ defmodule InstantflowWeb.TemplateLive do
          {:noreply,
           put_flash(socket, :error, "Escolha uma seção ou transição válida para este item.")}
   end
+
+  def handle_event(
+        "new-budget-binding",
+        _,
+        %{assigns: %{draft: %{published_version_id: nil}}} = socket
+      ) do
+    form = to_form(Authoring.form(%{"type" => "budget"}), as: :item)
+
+    {:noreply,
+     socket
+     |> select_item("bindings", nil, nil)
+     |> assign(item_form: form)
+     |> focus_control("item_key")}
+  end
+
+  def handle_event("new-budget-binding", _, socket), do: {:noreply, socket}
 
   def handle_event("edit", %{"collection" => c, "parent" => p, "key" => key}, socket) do
     if c in Authoring.collections() and valid_parent?(socket.assigns.draft.definition, c, p),
@@ -754,6 +770,8 @@ defmodule InstantflowWeb.TemplateLive do
 
   defp load(socket, review) do
     d = review.draft.definition
+    department_bindings = Enum.filter(d["bindings"], &(&1["type"] == "department"))
+    fields = Definition.fields(d)
 
     socket
     |> publication_controls(review.draft)
@@ -783,6 +801,25 @@ defmodule InstantflowWeb.TemplateLive do
           binding["type"] == "budget",
           do: {binding["label"], binding["key"]}
         ),
+      department_bindings: Enum.map(department_bindings, &{&1["label"], &1["key"]}),
+      fixed_department_options:
+        for(
+          role <- d["role_requirements"],
+          dep <- department_bindings,
+          do: {"#{role["label"]} · #{dep["label"]}", "#{role["key"]}:#{dep["key"]}"}
+        ),
+      amount_options:
+        for(
+          {ref, %{"type" => "money", "currency" => "BRL"} = field} <- fields,
+          do: {field["label"] <> " · " <> ref, ref}
+        )
+        |> Enum.sort(),
+      quantity_options:
+        for(
+          {ref, %{"type" => "integer"} = field} <- fields,
+          do: {field["label"] <> " · " <> ref, ref}
+        )
+        |> Enum.sort(),
       close_options: Enum.map(d["transitions"], &{&1["label"], &1["key"]}),
       workspace_form: to_form(Instantflow.WorkflowCatalog.Workspaces.labels(d), as: :workspace),
       metadata_form: to_form(Map.take(d, ~w(name description template_version)), as: :metadata),
@@ -791,7 +828,7 @@ defmodule InstantflowWeb.TemplateLive do
       role_options: Enum.map(d["role_requirements"], &{&1["label"], &1["key"]}),
       stage_options: Enum.map(d["stages"], &{&1["label"], &1["key"]}),
       field_options:
-        Enum.map(Definition.fields(d), fn {key, field} ->
+        Enum.map(fields, fn {key, field} ->
           {field["label"] <> " · " <> key, key}
         end)
         |> Enum.sort(),
@@ -919,10 +956,18 @@ defmodule InstantflowWeb.TemplateLive do
         first?: item == List.first(items),
         last?: item == List.last(items),
         label: item_label(d, c, item, key),
-        detail: if(c == "transitions", do: "#{item["from"]} → #{item["to"]}", else: p || key)
+        detail: item_detail(c, item, p || key)
       }
     end
   end
+
+  defp item_detail("transitions", %{"finance" => %{} = finance} = edge, _) do
+    label = InstantflowWeb.BudgetAuthoringComponents.operation_label(finance["operation"])
+    "#{edge["from"]} → #{edge["to"]} · #{label} · #{finance["account_binding"]}"
+  end
+
+  defp item_detail("transitions", edge, _), do: "#{edge["from"]} → #{edge["to"]}"
+  defp item_detail(_, _, key), do: key
 
   defp item_label(d, "access", item, _) do
     role = Enum.find(d["role_requirements"], &(&1["key"] == item["role"]))
@@ -1473,6 +1518,16 @@ defmodule InstantflowWeb.TemplateLive do
         />
         <section class="card template-section">
           <h2 id="authoring-items">Formulário e regras do processo</h2>
+          <button
+            :if={is_nil(@draft.published_version_id)}
+            type="button"
+            class="btn"
+            id="new-budget-binding"
+            phx-click="new-budget-binding"
+            data-confirm={
+              if Map.has_key?(@pending_forms, "item"), do: "Descartar as alterações do item atual?"
+            }
+          >Adicionar vínculo de orçamento</button>
           <.link
             :if={Instantflow.WorkflowCatalog.Capabilities.enabled?(@draft.definition, "finance")}
             id="configure-process-budgets"
@@ -1528,6 +1583,24 @@ defmodule InstantflowWeb.TemplateLive do
                   readonly={@original != nil}
                 />
                 <.input field={@item_form[:label]} label="Rótulo" required maxlength="200" />
+              </div>
+              <div :if={@collection == "bindings"}>
+                <.input
+                  field={@item_form[:type]}
+                  type="select"
+                  label="Tipo de vínculo"
+                  options={[{"Departamento", "department"}, {"Orçamento", "budget"}]}
+                  disabled={@original != nil}
+                />
+                <input
+                  :if={@original}
+                  type="hidden"
+                  name={@item_form[:type].name}
+                  value={@item_form[:type].value}
+                />
+                <p :if={@item_form[:type].value == "budget"}>
+                  Depois de salvar o vínculo, selecione a conta local em <.link href="#authoring-people">Pessoas e permissões</.link>.
+                </p>
               </div>
               <div :if={@collection == "stages"}>
                 <.input field={@item_form[:initial]} type="checkbox" label="Etapa inicial" /><.input
@@ -1699,7 +1772,18 @@ defmodule InstantflowWeb.TemplateLive do
               <.input
                 :if={@collection in ["access", "transitions"]}
                 field={@item_form[:department_binding]}
-                label="Chave do departamento local (escopo fixo ou destino da transição)"
+                type="select"
+                label={
+                  if @collection == "transitions",
+                    do: "Departamento responsável após a transição",
+                    else: "Departamento do escopo fixo"
+                }
+                options={@department_bindings}
+                prompt={
+                  if @collection == "transitions",
+                    do: "Manter o departamento atual",
+                    else: "Não se aplica"
+                }
               />
               <div :if={@collection == "views"}>
                 <.input
@@ -1773,7 +1857,10 @@ defmodule InstantflowWeb.TemplateLive do
                   type="select"
                   multiple
                   label="Colunas"
-                  options={[{"Etapa", "stage"} | @field_options]}
+                  options={[
+                    {"Etapa", "stage"},
+                    {"Departamento atribuído", "assigned_department"} | @field_options
+                  ]}
                 />
               </div>
               <div :if={@collection == "actions"}>
@@ -1833,6 +1920,12 @@ defmodule InstantflowWeb.TemplateLive do
                   label="Papéis no departamento atribuído"
                   options={@role_options}
                 /><.input
+                  field={@item_form[:fixed_department_actors]}
+                  type="select"
+                  multiple
+                  label="Papéis autorizados em um departamento fixo"
+                  options={@fixed_department_options}
+                /><.input
                   field={@item_form[:required_fields]}
                   type="select"
                   multiple
@@ -1840,6 +1933,13 @@ defmodule InstantflowWeb.TemplateLive do
                   options={@field_options}
                 />
               </div>
+              <InstantflowWeb.BudgetAuthoringComponents.effect
+                :if={@collection == "transitions"}
+                form={@item_form}
+                budgets={@budget_binding_options}
+                amounts={@amount_options}
+                quantities={@quantity_options}
+              />
               <div :if={@collection == "transitions"}>
                 <.input
                   field={@item_form[:reset_enabled]}
@@ -1860,7 +1960,13 @@ defmodule InstantflowWeb.TemplateLive do
                   label="Seções de aprovação a invalidar"
                   options={@section_options}
                 />
-                <.input field={@item_form[:require_reason]} type="checkbox" label="Exigir motivo" /><.input
+                <.input
+                  field={@item_form[:require_reason]}
+                  type="checkbox"
+                  label="Exigir motivo"
+                  value={if @item_form[:finance_operation].value == "reverse", do: true}
+                  disabled={@item_form[:finance_operation].value == "reverse"}
+                /><.input
                   field={@item_form[:disallow_requester]}
                   type="checkbox"
                   label="Impedir aprovação pelo próprio solicitante"
@@ -1868,6 +1974,8 @@ defmodule InstantflowWeb.TemplateLive do
                   field={@item_form[:finance_sensitive]}
                   type="checkbox"
                   label="Decisão financeira sensível"
+                  value={if @item_form[:finance_operation].value in ~w(reserve reverse), do: true}
+                  disabled={@item_form[:finance_operation].value in ~w(reserve reverse)}
                 /><.input
                   field={@item_form[:history_visibility]}
                   type="select"
@@ -1875,6 +1983,7 @@ defmodule InstantflowWeb.TemplateLive do
                   options={[{"Participantes", "participants"}, {"Somente atores", "actors"}]}
                 />
                 <.input
+                  :if={@item_form[:guard_op].value != "positive_fields"}
                   field={@item_form[:guard_communication]}
                   type="select"
                   label="Comunicação exigida"
@@ -1889,6 +1998,7 @@ defmodule InstantflowWeb.TemplateLive do
                     {"Sem condição adicional", ""},
                     {"Campo preenchido", "present"},
                     {"Igual", "eq"},
+                    {"Todos os campos selecionados maiores que zero", "positive_fields"},
                     {"Maior que", "gt"},
                     {"Maior ou igual", "gte"},
                     {"Menor que", "lt"},
@@ -1902,15 +2012,27 @@ defmodule InstantflowWeb.TemplateLive do
                   ]}
                 />
                 <.input
+                  :if={@item_form[:guard_op].value == "positive_fields"}
+                  field={@item_form[:guard_positive_fields]}
+                  type="select"
+                  multiple
+                  required
+                  label="Campos que devem ser maiores que zero"
+                  options={Authoring.positive_field_options(@draft.definition)}
+                />
+                <.input
+                  :if={@item_form[:guard_op].value != "positive_fields"}
                   field={@item_form[:guard_field]}
                   type="select"
                   label="Campo da condição"
                   options={@field_options}
                   prompt="Selecione"
                 /><.input
+                  :if={@item_form[:guard_op].value != "positive_fields"}
                   field={@item_form[:guard_value]}
                   label="Valor (número, true/false, texto ou lista JSON)"
                 /><.input
+                  :if={@item_form[:guard_op].value != "positive_fields"}
                   field={@item_form[:guard_kind]}
                   type="select"
                   label="Entrega da condição"
@@ -1920,7 +2042,7 @@ defmodule InstantflowWeb.TemplateLive do
                     {"Pagamento simulado", "simulate_payment"}
                   ]}
                 />
-                <details>
+                <details :if={@item_form[:guard_op].value != "positive_fields"}>
                   <summary>Condições agrupadas (JSON declarativo)</summary><.input
                     field={@item_form[:guard_json]}
                     type="textarea"

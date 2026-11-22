@@ -35,6 +35,12 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
     kind: :string,
     requester_roles: {:array, :string},
     department_roles: {:array, :string},
+    fixed_department_actors: {:array, :string},
+    finance_operation: :string,
+    account_binding: :string,
+    amount_field: :string,
+    quantity_field: :string,
+    received_field: :string,
     required_fields: {:array, :string},
     require_reason: :boolean,
     disallow_requester: :boolean,
@@ -55,6 +61,7 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
     reset_enabled: :boolean,
     creates: :boolean,
     guard_op: :string,
+    guard_positive_fields: {:array, :string},
     guard_field: :string,
     guard_value: :string,
     guard_kind: :string,
@@ -68,6 +75,8 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
       ~w(short_text long_text integer money date datetime boolean single_choice multiple_choice directory_reference attachment)
 
   def form(item \\ %{}, definition \\ nil) do
+    positive_fields = positive_guard_fields(item["guard"], definition)
+
     data = %{
       key: item["key"],
       label: item["label"],
@@ -108,6 +117,17 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
       requester_roles: for(a <- item["actors"] || [], a["scope"] == "requester", do: a["role"]),
       department_roles:
         for(a <- item["actors"] || [], a["scope"] == "assigned_department", do: a["role"]),
+      fixed_department_actors:
+        for(
+          a <- item["actors"] || [],
+          a["scope"] == "workflow_department",
+          do: "#{a["role"]}:#{a["department_binding"]}"
+        ),
+      finance_operation: get_in(item, ["finance", "operation"]),
+      account_binding: get_in(item, ["finance", "account_binding"]),
+      amount_field: get_in(item, ["finance", "amount_field"]),
+      quantity_field: get_in(item, ["finance", "quantity_field"]),
+      received_field: get_in(item, ["finance", "received_field"]),
       required_fields: item["required_fields"] || [],
       require_reason: item["require_reason"] || false,
       disallow_requester: item["disallow_requester"] || false,
@@ -127,7 +147,8 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
       invalidate_approvals: get_in(item, ["reset", "invalidate_approvals"]) || [],
       reset_enabled: Map.has_key?(item, "reset"),
       creates: definition != nil and item["key"] in definition["creation"]["roles"],
-      guard_op: item["guard"]["op"] || "",
+      guard_op: if(positive_fields == [], do: item["guard"]["op"] || "", else: "positive_fields"),
+      guard_positive_fields: positive_fields,
       guard_field: item["guard"]["field"],
       guard_value:
         if(item["guard"] && Map.has_key?(item["guard"], "value"),
@@ -148,12 +169,14 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
         {key, if(is_list(value), do: Enum.reject(value, &(&1 == "")), else: value)}
       end)
 
-    changeset = form() |> Ecto.Changeset.cast(params, Map.keys(@types))
+    current = items(definition, collection, parent)
+    old = Enum.find(current, &(identity(&1, collection) == original_key)) || %{}
+    # Older forms can omit newly introduced financial and routing controls.
+    source = if collection in ~w(transitions bindings), do: form(old, definition), else: form()
+    changeset = Ecto.Changeset.cast(source, params, Map.keys(@types))
 
     if changeset.valid? do
       values = Ecto.Changeset.apply_changes(changeset)
-      current = items(definition, collection, parent)
-      old = Enum.find(current, &(identity(&1, collection) == original_key)) || %{}
       item = build(collection, values, old, definition)
       identity = identity(item, collection)
 
@@ -190,11 +213,14 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
               else: result
 
           result =
-            if collection == "fields" and item["document_policy"],
-              do: Map.update!(result, "capabilities", &Enum.uniq(&1 ++ ["documents"])),
-              else: result
+            cond do
+              collection == "bindings" and item["type"] == "budget" -> enable(result, "finance")
+              collection == "transitions" and item["finance"] -> enable(result, "finance")
+              collection == "fields" and item["document_policy"] -> enable(result, "documents")
+              true -> result
+            end
 
-          {:ok, result}
+          with :ok <- validate_edit(collection, old, item, result), do: {:ok, result}
       end
     else
       {:error, changeset}
@@ -204,6 +230,40 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
   end
 
   def change(_, _, _, _, _), do: {:error, :invalid_control}
+
+  defp enable(d, capability), do: Map.update!(d, "capabilities", &Enum.uniq(&1 ++ [capability]))
+
+  defp validate_edit("transitions", old, item, d) do
+    actors = item["actors"] -- (old["actors"] || [])
+    roles = Enum.map(d["role_requirements"], & &1["key"])
+    destination = item["department_binding"]
+
+    cond do
+      item["finance"] != old["finance"] and item["finance"]["operation"] == "complete" and
+          item["finance"]["quantity_field"] == item["finance"]["received_field"] ->
+        {:error,
+         {:invalid_definition,
+          ["Selecione campos diferentes para a quantidade solicitada e a recebida."]}}
+
+      item["finance"] != old["finance"] and not Definition.valid_finance?(item["finance"], d) ->
+        {:error,
+         {:invalid_definition,
+          ["Selecione um vínculo de orçamento e campos compatíveis com a operação financeira."]}}
+
+      Enum.any?(actors, &(not Definition.valid_actor?(&1, roles, d))) ->
+        {:error,
+         {:invalid_definition, ["Selecione papéis e departamentos declarados no processo."]}}
+
+      destination != old["department_binding"] and not is_nil(destination) and
+          not Enum.any?(d["bindings"], &(&1["type"] == "department" and &1["key"] == destination)) ->
+        {:error, {:invalid_definition, ["Selecione um vínculo de departamento para o destino."]}}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp validate_edit(_, _, _, _), do: :ok
 
   def move_stage(definition, key, direction) when direction in ["up", "down"] do
     stages = definition["stages"]
@@ -341,7 +401,14 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
     })
   end
 
-  defp build("bindings", v, old, _), do: Map.put(base(v), "type", old["type"] || "department")
+  defp build("bindings", v, old, _) do
+    type = v.type || old["type"] || "department"
+
+    unless type in ~w(department budget) and (old == %{} or type == old["type"]),
+      do: raise(ArgumentError)
+
+    Map.put(base(v), "type", type)
+  end
 
   defp build("sections", v, old, _),
     do:
@@ -462,12 +529,19 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
   end
 
   defp build("transitions", v, old, d) do
+    fixed =
+      Enum.map(v.fixed_department_actors, fn value ->
+        [role, department] = String.split(value, ":", parts: 2)
+        %{"role" => role, "scope" => "workflow_department", "department_binding" => department}
+      end)
+
     actors =
       Enum.map(v.requester_roles, &%{"role" => &1, "scope" => "requester"}) ++
         Enum.map(v.department_roles, &%{"role" => &1, "scope" => "assigned_department"}) ++
+        fixed ++
         Enum.filter(
           old["actors"] || [],
-          &(&1["scope"] in ~w(workflow_department assigned_user participant))
+          &(&1["scope"] in ~w(assigned_user participant))
         )
 
     item =
@@ -477,16 +551,16 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
         "kind" => v.kind,
         "actors" => actors,
         "required_fields" => v.required_fields,
-        "require_reason" => v.require_reason,
+        "require_reason" => v.require_reason or v.finance_operation == "reverse",
         "disallow_requester" => v.disallow_requester,
-        "finance_sensitive" => v.finance_sensitive,
+        "finance_sensitive" => v.finance_sensitive or v.finance_operation in ~w(reserve reverse),
         "history_visibility" => v.history_visibility,
         "actions" => old["actions"] || [],
-        "guard" => guard(v, d)
+        "guard" => guard(v, d, old["guard"])
       })
 
     item = Map.merge(Map.take(old, ~w(calculation requires_calculation handoff)), item)
-    item = if old["finance"], do: Map.put(item, "finance", old["finance"]), else: item
+    item = put_finance(item, v, old["finance"])
 
     item =
       if v.reset_enabled,
@@ -501,6 +575,64 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
       do: item,
       else: Map.put(item, "department_binding", v.department_binding)
   end
+
+  defp put_finance(item, %{finance_operation: nil}, _), do: item
+
+  defp put_finance(item, v, old) do
+    effect = %{"operation" => v.finance_operation, "account_binding" => v.account_binding}
+
+    fields =
+      case v.finance_operation do
+        op when op in ~w(reserve post) ->
+          %{"amount_field" => v.amount_field}
+
+        "complete" ->
+          %{"quantity_field" => v.quantity_field, "received_field" => v.received_field}
+
+        op when op in ~w(release reverse) ->
+          %{}
+      end
+
+    # Imported effects can carry optional audit fields. Keep them while editing
+    # the same operation, and discard them when changing the operation.
+    previous = if old && old["operation"] == v.finance_operation, do: old, else: %{}
+    Map.put(item, "finance", previous |> Map.merge(effect) |> Map.merge(fields))
+  end
+
+  def positive_field_options(definition) do
+    for {ref, field} <- Enum.sort(Definition.fields(definition)),
+        field["type"] in ~w(integer money),
+        do: {field["label"] <> " · " <> ref, ref}
+  end
+
+  defp positive_guard_fields(%{"op" => "all", "args" => args} = guard, definition)
+       when map_size(guard) == 2 and is_list(args) and not is_nil(definition) do
+    refs =
+      for %{"op" => "gt", "value" => 0, "field" => ref} = rule <- args,
+          map_size(rule) == 3,
+          do: ref
+
+    if length(refs) == length(args) and positive_selection?(refs, definition), do: refs, else: []
+  end
+
+  defp positive_guard_fields(_, _), do: []
+
+  defp positive_selection?(refs, definition) do
+    fields = Definition.fields(definition)
+
+    length(refs) in 1..20 and Enum.uniq(refs) == refs and
+      Enum.all?(refs, &(get_in(fields, [&1, "type"]) in ~w(integer money)))
+  end
+
+  defp guard(%{guard_op: "positive_fields", guard_positive_fields: refs}, definition, previous) do
+    unless positive_selection?(refs, definition), do: raise(ArgumentError)
+    previous_refs = positive_guard_fields(previous, definition)
+    # Keep the order of existing checks when a browser submits a multi-select in option order.
+    ordered = Enum.filter(previous_refs, &(&1 in refs)) ++ (refs -- previous_refs)
+    %{"op" => "all", "args" => Enum.map(ordered, &%{"op" => "gt", "field" => &1, "value" => 0})}
+  end
+
+  defp guard(values, definition, _previous), do: guard(values, definition)
 
   defp guard(%{guard_op: op}, _) when op in [nil, ""], do: nil
 

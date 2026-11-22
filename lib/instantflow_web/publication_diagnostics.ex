@@ -60,7 +60,8 @@ defmodule InstantflowWeb.PublicationDiagnostics do
   defp resolve(["interface", "finance" | _], d),
     do: block_control(d, ~w(finance_setup finance_summary), "interface_page_finance_binding")
 
-  defp resolve(["transitions", ref, "actors", index, "role"], d) do
+  defp resolve(["transitions", ref, "actors", index, field], d)
+       when field in ~w(role department_binding) do
     edge = lookup(d["transitions"], ref)
 
     case edge && lookup(edge["actors"], index) do
@@ -69,6 +70,9 @@ defmodule InstantflowWeb.PublicationDiagnostics do
 
       %{"scope" => "assigned_department"} ->
         {"item_department_roles", {:item, "transitions", nil, edge["key"]}}
+
+      %{"scope" => "workflow_department"} ->
+        {"item_fixed_department_actors", {:item, "transitions", nil, edge["key"]}}
 
       _ ->
         advanced()
@@ -114,6 +118,11 @@ defmodule InstantflowWeb.PublicationDiagnostics do
   defp item_target(_, _, _, _), do: advanced()
 
   defp item_field("stages", [flag]) when flag in ~w(initial terminal), do: flag
+
+  defp item_field("transitions", ["finance", field])
+       when field in ~w(account_binding amount_field quantity_field received_field), do: field
+
+  defp item_field("transitions", ["finance" | _]), do: "finance_operation"
   defp item_field("transitions", ["reset" | _]), do: "reset_sections"
 
   defp item_field("transitions", [field]) when field in ~w(from to kind required_fields),
