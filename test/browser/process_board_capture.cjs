@@ -82,7 +82,7 @@ async function probe(browser) {
 
   return {fixture: '30 accessible processes, 32 cards in one stage, 2 board tabs',
     desktopWidth: 1280, mobileWidth: 390, positions, boardRead: fixture.samples,
-    connectedBoardMs, twoObserverRefreshMs}
+    connectedBoardMs, twoObserverRefreshMs, ...(fixture.action_audit ? {actionAudit: fixture.action_audit} : {})}
 }
 
 async function main() {

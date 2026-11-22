@@ -1,0 +1,288 @@
+{
+  "chromium": "156.0.8078.4",
+  "metrics": {
+    "empty": {
+      "samples": [
+        {
+          "rows": 12,
+          "queries": 22,
+          "read_ms": 13.729,
+          "decoded_binary_bytes": 3900,
+          "caller_growth_bytes": 141960
+        },
+        {
+          "rows": 12,
+          "queries": 22,
+          "read_ms": 10.796,
+          "decoded_binary_bytes": 3900,
+          "caller_growth_bytes": 229632
+        },
+        {
+          "rows": 12,
+          "queries": 22,
+          "read_ms": 14.796,
+          "decoded_binary_bytes": 3900,
+          "caller_growth_bytes": 141960
+        },
+        {
+          "rows": 12,
+          "queries": 22,
+          "read_ms": 11.68,
+          "decoded_binary_bytes": 3900,
+          "caller_growth_bytes": 229632
+        },
+        {
+          "rows": 12,
+          "queries": 22,
+          "read_ms": 10.301,
+          "decoded_binary_bytes": 3900,
+          "caller_growth_bytes": 229632
+        },
+        {
+          "rows": 12,
+          "queries": 22,
+          "read_ms": 12.338,
+          "decoded_binary_bytes": 3900,
+          "caller_growth_bytes": 229632
+        },
+        {
+          "rows": 12,
+          "queries": 22,
+          "read_ms": 11.633,
+          "decoded_binary_bytes": 3900,
+          "caller_growth_bytes": 229632
+        },
+        {
+          "rows": 12,
+          "queries": 22,
+          "read_ms": 10.065,
+          "decoded_binary_bytes": 3900,
+          "caller_growth_bytes": 229632
+        },
+        {
+          "rows": 12,
+          "queries": 22,
+          "read_ms": 11.747,
+          "decoded_binary_bytes": 3900,
+          "caller_growth_bytes": 229632
+        },
+        {
+          "rows": 12,
+          "queries": 22,
+          "read_ms": 11.982,
+          "decoded_binary_bytes": 3900,
+          "caller_growth_bytes": 229632
+        }
+      ],
+      "visible_ms": [
+        167,
+        183,
+        150,
+        167,
+        150,
+        150,
+        150,
+        183,
+        150,
+        150
+      ],
+      "visible_case_count": 0
+    },
+    "restricted": {
+      "samples": [
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 14.785,
+          "decoded_binary_bytes": 4348,
+          "caller_growth_bytes": 20808
+        },
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 15.966,
+          "decoded_binary_bytes": 4348,
+          "caller_growth_bytes": 162656
+        },
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 13.762,
+          "decoded_binary_bytes": 4348,
+          "caller_growth_bytes": 129168
+        },
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 14.923,
+          "decoded_binary_bytes": 4348,
+          "caller_growth_bytes": 162656
+        },
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 14.944,
+          "decoded_binary_bytes": 4348,
+          "caller_growth_bytes": 162656
+        },
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 17.031,
+          "decoded_binary_bytes": 4348,
+          "caller_growth_bytes": 162656
+        },
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 18.952,
+          "decoded_binary_bytes": 4348,
+          "caller_growth_bytes": 162656
+        },
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 15.944,
+          "decoded_binary_bytes": 4348,
+          "caller_growth_bytes": 162656
+        },
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 16.205,
+          "decoded_binary_bytes": 4348,
+          "caller_growth_bytes": 162656
+        },
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 10.284,
+          "decoded_binary_bytes": 4348,
+          "caller_growth_bytes": 250328
+        }
+      ],
+      "visible_ms": [
+        166,
+        200,
+        167,
+        167,
+        167,
+        183,
+        167,
+        167,
+        167,
+        166
+      ],
+      "visible_case_count": 1
+    },
+    "historical": {
+      "samples": [
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 14.322,
+          "decoded_binary_bytes": 4335,
+          "caller_growth_bytes": 129168
+        },
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 10.917,
+          "decoded_binary_bytes": 4335,
+          "caller_growth_bytes": 162656
+        },
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 12.629,
+          "decoded_binary_bytes": 4335,
+          "caller_growth_bytes": 129168
+        },
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 12.538,
+          "decoded_binary_bytes": 4335,
+          "caller_growth_bytes": 162656
+        },
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 12.586,
+          "decoded_binary_bytes": 4335,
+          "caller_growth_bytes": 162656
+        },
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 11.954,
+          "decoded_binary_bytes": 4335,
+          "caller_growth_bytes": 162656
+        },
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 12.376,
+          "decoded_binary_bytes": 4335,
+          "caller_growth_bytes": 162656
+        },
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 10.412,
+          "decoded_binary_bytes": 4335,
+          "caller_growth_bytes": 162656
+        },
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 10.106,
+          "decoded_binary_bytes": 4335,
+          "caller_growth_bytes": 162656
+        },
+        {
+          "rows": 18,
+          "queries": 23,
+          "read_ms": 11.157,
+          "decoded_binary_bytes": 4335,
+          "caller_growth_bytes": 162656
+        }
+      ],
+      "visible_ms": [
+        150,
+        150,
+        150,
+        184,
+        150,
+        150,
+        150,
+        167,
+        167,
+        167
+      ],
+      "visible_case_count": 1
+    }
+  },
+  "journey": {
+    "stages": 15,
+    "shared_save": {
+      "rows": 335,
+      "errors": 0,
+      "statements": 364,
+      "binary_bytes": 53069,
+      "elapsed_ms": 207.883,
+      "visible_ms": 198
+    },
+    "decision_sends": 1,
+    "matching_history_entries": 1,
+    "read_only_menu_count": 0,
+    "revoked_detail_denied": true,
+    "accessibility": {
+      "card": "link",
+      "presence": "polite",
+      "offline": "status",
+      "confirm": "button",
+      "receipt": "status"
+    }
+  }
+}

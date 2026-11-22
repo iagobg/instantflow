@@ -1,0 +1,292 @@
+{
+  "fixture": "30 accessible processes, 32 cards in one stage, 2 board tabs",
+  "desktopWidth": 1280,
+  "mobileWidth": 390,
+  "positions": {
+    "phone-light-catalog": {
+      "heading": 273,
+      "search": 395,
+      "stageSelector": null,
+      "firstCard": null,
+      "focus": "BODY",
+      "scroll": 0
+    },
+    "phone-light-board": {
+      "heading": 249,
+      "search": null,
+      "stageSelector": 499,
+      "firstCard": 787,
+      "focus": "BODY",
+      "scroll": 0
+    },
+    "phone-dark-catalog": {
+      "heading": 273,
+      "search": 395,
+      "stageSelector": null,
+      "firstCard": null,
+      "focus": "BODY",
+      "scroll": 0
+    },
+    "phone-dark-board": {
+      "heading": 249,
+      "search": null,
+      "stageSelector": 499,
+      "firstCard": 787,
+      "focus": "BODY",
+      "scroll": 0
+    },
+    "desktop-light-catalog": {
+      "heading": 196,
+      "search": 323,
+      "stageSelector": null,
+      "firstCard": null,
+      "focus": "BODY",
+      "scroll": 0
+    },
+    "desktop-light-board": {
+      "heading": 180,
+      "search": null,
+      "stageSelector": 461,
+      "firstCard": 748,
+      "focus": "BODY",
+      "scroll": 0
+    },
+    "desktop-dark-catalog": {
+      "heading": 196,
+      "search": 323,
+      "stageSelector": null,
+      "firstCard": null,
+      "focus": "BODY",
+      "scroll": 0
+    },
+    "desktop-dark-board": {
+      "heading": 180,
+      "search": null,
+      "stageSelector": 461,
+      "firstCard": 748,
+      "focus": "BODY",
+      "scroll": 0
+    }
+  },
+  "boardRead": [
+    {
+      "rows": 66,
+      "queries": 25,
+      "decoded_bytes": 11736,
+      "read_ms": 54.342
+    },
+    {
+      "rows": 66,
+      "queries": 25,
+      "decoded_bytes": 11736,
+      "read_ms": 18.24
+    },
+    {
+      "rows": 66,
+      "queries": 25,
+      "decoded_bytes": 11736,
+      "read_ms": 16.892
+    },
+    {
+      "rows": 66,
+      "queries": 25,
+      "decoded_bytes": 11736,
+      "read_ms": 15.159
+    },
+    {
+      "rows": 66,
+      "queries": 25,
+      "decoded_bytes": 11736,
+      "read_ms": 14.257
+    },
+    {
+      "rows": 66,
+      "queries": 25,
+      "decoded_bytes": 11736,
+      "read_ms": 15.48
+    },
+    {
+      "rows": 66,
+      "queries": 25,
+      "decoded_bytes": 11736,
+      "read_ms": 15.703
+    },
+    {
+      "rows": 66,
+      "queries": 25,
+      "decoded_bytes": 11736,
+      "read_ms": 16.371
+    },
+    {
+      "rows": 66,
+      "queries": 25,
+      "decoded_bytes": 11736,
+      "read_ms": 15.502
+    },
+    {
+      "rows": 66,
+      "queries": 25,
+      "decoded_bytes": 11736,
+      "read_ms": 15.999
+    }
+  ],
+  "connectedBoardMs": [
+    179,
+    150,
+    150,
+    166,
+    167,
+    150,
+    150,
+    150,
+    150,
+    150
+  ],
+  "twoObserverRefreshMs": 215,
+  "actionAudit": {
+    "disabled": [
+      {
+        "rows": 66,
+        "queries": 24,
+        "read_ms": 12.532,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 157784
+      },
+      {
+        "rows": 66,
+        "queries": 24,
+        "read_ms": 11.148,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 157784
+      },
+      {
+        "rows": 66,
+        "queries": 24,
+        "read_ms": 12.217,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 157784
+      },
+      {
+        "rows": 66,
+        "queries": 24,
+        "read_ms": 12.195,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 157784
+      },
+      {
+        "rows": 66,
+        "queries": 24,
+        "read_ms": 10.278,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 157784
+      },
+      {
+        "rows": 66,
+        "queries": 24,
+        "read_ms": 11.657,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 157784
+      },
+      {
+        "rows": 66,
+        "queries": 24,
+        "read_ms": 12.448,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 157784
+      },
+      {
+        "rows": 66,
+        "queries": 24,
+        "read_ms": 11.537,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 157784
+      },
+      {
+        "rows": 66,
+        "queries": 24,
+        "read_ms": 11.197,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 157784
+      },
+      {
+        "rows": 66,
+        "queries": 24,
+        "read_ms": 12.467,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 157784
+      }
+    ],
+    "enabled": [
+      {
+        "rows": 66,
+        "queries": 25,
+        "read_ms": 11.745,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 8032
+      },
+      {
+        "rows": 66,
+        "queries": 25,
+        "read_ms": 10.14,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 170576
+      },
+      {
+        "rows": 66,
+        "queries": 25,
+        "read_ms": 11.1,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 170576
+      },
+      {
+        "rows": 66,
+        "queries": 25,
+        "read_ms": 11.31,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 170576
+      },
+      {
+        "rows": 66,
+        "queries": 25,
+        "read_ms": 9.688,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 170576
+      },
+      {
+        "rows": 66,
+        "queries": 25,
+        "read_ms": 11.32,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 170576
+      },
+      {
+        "rows": 66,
+        "queries": 25,
+        "read_ms": 12.957,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 170576
+      },
+      {
+        "rows": 66,
+        "queries": 25,
+        "read_ms": 12.244,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 170576
+      },
+      {
+        "rows": 66,
+        "queries": 25,
+        "read_ms": 10.771,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 170576
+      },
+      {
+        "rows": 66,
+        "queries": 25,
+        "read_ms": 11.059,
+        "decoded_binary_bytes": 3985,
+        "caller_growth_bytes": 170576
+      }
+    ]
+  }
+}

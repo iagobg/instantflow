@@ -280,6 +280,15 @@ fixture =
         department: f.admin.department_id
       }
 
+    "release_dense" ->
+      Code.require_file("board_release_fixture.exs", __DIR__)
+      dense = ProcessBoardRehearsal.performance(f)
+      Map.put(dense, :action_audit, BoardReleaseFixture.dense_audit(f.requester, dense.workflow))
+
+    "release" ->
+      Code.require_file("board_release_fixture.exs", __DIR__)
+      BoardReleaseFixture.run(f)
+
     "performance" ->
       ProcessBoardRehearsal.performance(f)
 
@@ -290,7 +299,7 @@ fixture =
       ProcessBoardRehearsal.actions(f)
 
     _ ->
-      raise "Choose performance, keyboard, actions, authoring or order for FLOW_BOARD_SCENARIO"
+      raise "Choose performance, release_dense, release, keyboard, actions, authoring or order for FLOW_BOARD_SCENARIO"
   end
 
 output = System.fetch_env!("FLOW_CAPTURE_DIR")
