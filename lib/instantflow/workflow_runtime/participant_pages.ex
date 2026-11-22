@@ -158,13 +158,26 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
 
         field_defs = Definition.fields(version.definition)
 
-        fields =
+        cells =
           for ref <- spec["fields"],
               [section, _] = String.split(ref, "."),
               section in readable,
               field = field_defs[ref],
               field["type"] not in ~w(attachment directory_reference),
-              do: %{label: field["label"], value: values[ref]}
+              do: {field, values[ref]}
+
+        date_labels =
+          Instantflow.Presentation.datetime_labels(
+            Enum.map(cells, fn {field, value} -> {field["type"], value} end),
+            scope.organization.timezone
+          )
+
+        fields =
+          for {field, value} <- cells,
+              do: %{
+                label: field["label"],
+                value: Instantflow.Presentation.value(field["type"], value, date_labels)
+              }
 
         released_stages =
           if spec["status"] do

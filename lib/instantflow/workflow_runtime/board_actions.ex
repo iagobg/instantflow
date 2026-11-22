@@ -230,23 +230,17 @@ defmodule Instantflow.WorkflowRuntime.BoardActions do
           Map.has_key?(values, section),
           do: {field, values[section][key]}
 
-    instants = for {%{"type" => "datetime"}, value} <- cells, is_binary(value), do: value
-    formatted = Instantflow.LocalTime.format_many(instants, scope.organization.timezone)
+    formatted =
+      Instantflow.Presentation.datetime_labels(
+        Enum.map(cells, fn {field, value} -> {field["type"], value} end),
+        scope.organization.timezone
+      )
 
     Enum.map(cells, fn {field, value} ->
-      %{label: field["label"], value: display(field["type"], value, formatted)}
+      %{
+        label: field["label"],
+        value: Instantflow.Presentation.value(field["type"], value, formatted)
+      }
     end)
   end
-
-  defp display(_, value, _) when value in [nil, "", []], do: "Não informado"
-  defp display("datetime", value, formatted), do: Map.get(formatted, value, value)
-
-  defp display(type, _, _) when type in ~w(attachment directory_reference),
-    do: "Consulte no registro"
-
-  defp display("money", value, _) when is_integer(value), do: Operations.money(value)
-  defp display(_, true, _), do: "Sim"
-  defp display(_, false, _), do: "Não"
-  defp display(_, values, _) when is_list(values), do: Enum.join(values, ", ")
-  defp display(_, value, _), do: to_string(value)
 end

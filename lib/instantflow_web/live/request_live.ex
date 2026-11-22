@@ -4,6 +4,7 @@ defmodule InstantflowWeb.RequestLive do
   alias Instantflow.Collaboration.{Editor, Presence}
   alias Instantflow.WorkflowRuntime.RecordProjection
   import InstantflowWeb.FieldInput, only: [field_input: 1]
+  alias Instantflow.Presentation
   alias InstantflowWeb.RuntimeErrors
 
   def mount(%{"id" => raw_id} = params, session, socket) do
@@ -282,7 +283,20 @@ defmodule InstantflowWeb.RequestLive do
           )
 
         {:error, error} ->
-          failure(socket, error)
+          {:noreply, fresh} = refresh(socket)
+
+          {:noreply,
+           put_flash(
+             fresh,
+             :error,
+             RuntimeErrors.transition(
+               socket.assigns.current_scope,
+               data.ticket.id,
+               edge,
+               error,
+               :record
+             )
+           )}
       end
     end
   end
@@ -736,7 +750,12 @@ defmodule InstantflowWeb.RequestLive do
       document_count: length(documents.rows),
       documents_before: documents_before,
       documents_next_cursor: documents.next_cursor,
-      data: %{data | events: [], deliveries: []},
+      data:
+        Map.put(
+          %{data | events: [], deliveries: []},
+          :datetime_labels,
+          datetime_labels(data, editors, socket.assigns.current_scope.organization.timezone)
+        ),
       delivery_ids: Enum.map(data.deliveries, & &1.id),
       history_before: Map.get(socket.assigns, :history_before),
       history_next_cursor: data.history_next_cursor,
@@ -841,12 +860,6 @@ defmodule InstantflowWeb.RequestLive do
     end)
   end
 
-  defp document_status("quarantined"), do: "Em quarentena"
-  defp document_status("ready"), do: "Liberado"
-  defp document_status("rejected"), do: "Recusado"
-  defp document_status("deleted"), do: "Excluído"
-  defp document_status(_), do: "Expirado"
-
   defp form_values(values),
     do: Map.reject(values, fn {key, _} -> String.starts_with?(key, "_unused_") end)
 
@@ -879,6 +892,19 @@ defmodule InstantflowWeb.RequestLive do
 
   defp field_options(field, _, _), do: Map.get(field, "options", [])
 
+  defp datetime_labels(data, editors, zone) do
+    sections = Map.new(data.sections, &{&1.key, &1.values})
+
+    cells =
+      for section <- data.section_definitions,
+          field <- section["fields"],
+          field["type"] == "datetime",
+          values <- [sections[section["key"]], editors[section["key"]].values],
+          do: {"datetime", values[field["key"]]}
+
+    Presentation.datetime_labels(cells, zone)
+  end
+
   defp format_field(%{"type" => "directory_reference"} = field, value, data, section) do
     ref = section <> "." <> field["key"]
 
@@ -893,17 +919,11 @@ defmodule InstantflowWeb.RequestLive do
     end
   end
 
-  defp format_field(_, value, _, _) when value in [nil, "", []], do: "Não informado"
+  defp format_field(field, value, data, _),
+    do: Presentation.value(field["type"], value, data.datetime_labels)
 
-  defp format_field(%{"type" => "multiple_choice"}, values, _, _) when is_list(values),
-    do: Enum.join(values, ", ")
-
-  defp format_field(_, value, _, _), do: format_value(value)
   defp same_field_value?(a, b) when a in [nil, "", []] and b in [nil, "", []], do: true
   defp same_field_value?(a, b), do: a == b
-  defp delivery_label("failed"), do: "Falhou"
-  defp delivery_label("succeeded"), do: "Concluída"
-  defp delivery_label(_), do: "Pendente"
   defp delivery_kind("simulate_payment"), do: "Pagamento simulado"
   defp delivery_kind("simulate_notification"), do: "Notificação simulada"
   defp delivery_kind(_), do: "Criação de acesso simulada"
@@ -1198,7 +1218,9 @@ defmodule InstantflowWeb.RequestLive do
                   />
                   <button id={"enqueue-#{control.key}"} disabled={@dirty or @stale} class="btn">Liberar conteúdo selecionado</button>
                 </.form>
-                <p :if={control.message}>Simulação · {control.message.status}</p>
+                <p :if={control.message}>
+                  Simulação · {Presentation.message_status(control.message.status)}
+                </p>
                 <button
                   :if={control.message && control.message.retry?}
                   id={"retry-curated-#{control.message.id}"}
@@ -1305,7 +1327,8 @@ defmodule InstantflowWeb.RequestLive do
             </.form>
             <div id="private-documents" phx-update="stream">
               <article :for={{id, doc} <- @streams.private_documents} id={id}>
-                <strong>{doc.filename}</strong><p>{document_status(doc.status)}</p>
+                <strong>{doc.filename}</strong><p>{Presentation.document_status(doc.status)}</p>
+                <p :if={doc.status == "quarantined"}>{Presentation.quarantine(doc.can_review)}</p>
                 <.link
                   :if={doc.status == "ready"}
                   id={"download-private-#{doc.id}"}
@@ -1502,7 +1525,7 @@ defmodule InstantflowWeb.RequestLive do
             >
               <div :for={{id, delivery} <- @streams.deliveries} id={id} class="delivery-row">
                 <strong>{delivery_kind(delivery.kind)}</strong><p>
-                  {delivery_label(delivery.status)} · {delivery.attempts} tentativa(s)
+                  {Presentation.message_status(delivery.status)} · {delivery.attempts} tentativa(s)
                 </p><button
                   :if={delivery.status == "failed" and @data.can_retry}
                   id={"retry-#{delivery.id}"}
@@ -1547,12 +1570,6 @@ defmodule InstantflowWeb.RequestLive do
     </Layouts.app>
     """
   end
-
-  defp format_value(nil), do: "Não informado"
-  defp format_value(true), do: "Sim"
-  defp format_value(false), do: "Não"
-  defp format_value(value) when is_binary(value), do: value
-  defp format_value(value), do: Jason.encode!(value)
 
   defp event_label(event, data) do
     case Enum.find(data.version.definition["transitions"], &(&1["key"] == event.operation)) do

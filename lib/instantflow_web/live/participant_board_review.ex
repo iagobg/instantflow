@@ -112,7 +112,7 @@ defmodule InstantflowWeb.ParticipantBoardReview do
               |> push_event("board-focus-ticket", %{id: a.review.id})
 
             {:error, reason} ->
-              socket |> reload.() |> review_error(reason)
+              socket |> reload.() |> review_error(reason, form["edge"])
           end
       end
 
@@ -230,27 +230,30 @@ defmodule InstantflowWeb.ParticipantBoardReview do
     end
   end
 
-  defp review_error(%{assigns: %{review: nil}} = socket, _reason), do: socket
-  defp review_error(%{assigns: %{review_stale?: true}} = socket, _reason), do: socket
+  defp review_error(%{assigns: %{review: nil}} = socket, _reason, _edge), do: socket
+  defp review_error(%{assigns: %{review_stale?: true}} = socket, _reason, _edge), do: socket
 
-  defp review_error(socket, :conflict),
+  defp review_error(socket, :conflict, _edge),
     do:
       assign(socket,
         review_stale?: true,
         review_notice: "O registro mudou. Confira os dados atuais antes de continuar."
       )
 
-  defp review_error(socket, reason)
-       when reason in [:guard_failed, :checkout_required, :calculation_required] do
-    assign(
-      socket,
-      :review_notice,
-      "Há uma condição pendente para esta ação. Confira seu registro ou consulte a equipe responsável."
-    )
-  end
+  defp review_error(socket, reason, edge) do
+    a = socket.assigns
 
-  defp review_error(socket, reason),
-    do: assign(socket, :review_notice, InstantflowWeb.RuntimeErrors.message(reason))
+    notice =
+      InstantflowWeb.RuntimeErrors.transition(
+        a.current_scope,
+        a.review.id,
+        edge,
+        reason,
+        {:participant, a.workflow_id, a.page_key}
+      )
+
+    assign(socket, :review_notice, notice)
+  end
 
   defp id(raw) do
     case Ecto.Type.cast(:id, raw) do

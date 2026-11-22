@@ -81,7 +81,14 @@ defmodule InstantflowWeb.ProcessBoardReview do
 
           assign(socket, :board_review, %{
             review
-            | notice: RuntimeErrors.message(error),
+            | notice:
+                RuntimeErrors.transition(
+                  socket.assigns.current_scope,
+                  review.id,
+                  params["edge"],
+                  error,
+                  {:board, review.workflow_id, review.pin, review.source}
+                ),
               form: form(review.token, params["edge"], text(params["reason"]))
           })
 

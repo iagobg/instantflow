@@ -3,7 +3,7 @@ defmodule InstantflowWeb.ParticipantLive do
   import InstantflowWeb.FieldInput, only: [field_input: 1]
   alias Instantflow.WorkflowRuntime.{ParticipantBoards, ParticipantPages}
   alias InstantflowWeb.ParticipantBoardComponents, as: Board
-  alias Instantflow.{Delivery, WorkflowRuntime}
+  alias Instantflow.{Delivery, Presentation, WorkflowRuntime}
   alias InstantflowWeb.{FieldValues, ParticipantBoardReview}
 
   def mount(params, _, socket) do
@@ -252,7 +252,24 @@ defmodule InstantflowWeb.ParticipantLive do
         socket.assigns.command_key
       )
 
-    {:noreply, result(socket, result)}
+    case result do
+      {:error, reason} ->
+        a = socket.assigns
+
+        message =
+          InstantflowWeb.RuntimeErrors.transition(
+            a.current_scope,
+            a.record_id,
+            params["edge"],
+            reason,
+            {:participant, a.workflow_id, a.page_key}
+          )
+
+        {:noreply, socket |> load() |> put_flash(:error, message)}
+
+      _ ->
+        {:noreply, result(socket, result)}
+    end
   end
 
   def handle_event("upload", %{"upload" => params}, socket) do
@@ -446,6 +463,22 @@ defmodule InstantflowWeb.ParticipantLive do
             {field.ref, form}
           end)
 
+        zone = socket.assigns.current_scope.organization.timezone
+
+        cells =
+          for field <- data.fields,
+              field.type == "datetime",
+              value <- [field.value, forms[field.ref][:value].value],
+              do: {field.type, value}
+
+        data =
+          data
+          |> Map.put(:datetime_labels, Presentation.datetime_labels(cells, zone))
+          |> Map.put(
+            :history_times,
+            Instantflow.LocalTime.format_instants(Enum.map(data.history, & &1.inserted_at), zone)
+          )
+
         socket =
           if socket.assigns.data && socket.assigns.data.uploads != data.uploads,
             do: clear_uploads(socket),
@@ -526,16 +559,6 @@ defmodule InstantflowWeb.ParticipantLive do
   end
 
   defp number(_), do: nil
-  defp display(true), do: "Sim"
-  defp display(false), do: "Não"
-  defp display(nil), do: "—"
-
-  defp display(values) when is_list(values) do
-    if Enum.all?(values, &is_binary/1), do: Enum.join(values, ", "), else: "—"
-  end
-
-  defp display(value) when is_binary(value) or is_number(value), do: to_string(value)
-  defp display(_), do: "—"
 
   def render(assigns) do
     ~H"""
@@ -609,7 +632,7 @@ defmodule InstantflowWeb.ParticipantLive do
             review={@review}
             review_fields={
               if @review,
-                do: Enum.map(@review.fields, &%{label: &1.label, value: display(&1.value)}),
+                do: @review.fields,
                 else: []
             }
             review_stale?={@review_stale?}
@@ -722,9 +745,15 @@ defmodule InstantflowWeb.ParticipantLive do
                   </p>
                   <div :if={conflict?} id={"participant-conflict-#{field.ref}"} class="conflict-panel">
                     <dl>
-                      <dt>Valor salvo</dt><dd>{display(field.value)}</dd>
+                      <dt>Valor salvo</dt><dd>
+                        {Presentation.value(field.type, field.value, @data.datetime_labels)}
+                      </dd>
                       <dt>Meu rascunho</dt><dd>
-                        {display(FieldValues.cast(field.type, @forms[field.ref][:value].value))}
+                        {Presentation.value(
+                          field.type,
+                          FieldValues.cast(field.type, @forms[field.ref][:value].value),
+                          @data.datetime_labels
+                        )}
                       </dd>
                     </dl>
                     <button
@@ -759,7 +788,9 @@ defmodule InstantflowWeb.ParticipantLive do
                   </button>
                 </.form>
               <% else %>
-                <p>{field.label}: {display(field.value)}</p>
+                <p>
+                  {field.label}: {Presentation.value(field.type, field.value, @data.datetime_labels)}
+                </p>
               <% end %>
             </div>
           </div>
@@ -785,7 +816,8 @@ defmodule InstantflowWeb.ParticipantLive do
           </.form>
           <div id="participant-documents" phx-update="stream">
             <article :for={{dom_id, doc} <- @streams.documents} id={dom_id}>
-              <span>{doc.filename} · {doc.status}</span>
+              <span>{doc.filename} · {Presentation.document_status(doc.status)}</span>
+              <p :if={doc.status == "quarantined"}>{Presentation.quarantine(false)}</p>
               <.link
                 :if={doc.status == "ready"}
                 id={"participant-download-#{doc.id}"}
@@ -828,17 +860,17 @@ defmodule InstantflowWeb.ParticipantLive do
           </fieldset>
           <div id="participant-messages" phx-update="stream">
             <article :for={{dom_id, message} <- @streams.messages} id={dom_id}>
-              <h3>{message.label}</h3><p>Simulação · {message.status}</p>
+              <h3>{message.label}</h3><p>Simulação · {Presentation.message_status(message.status)}</p>
               <dl>
-                <div :for={field <- message.content}>
-                  <dt>{field["label"]}</dt><dd>{Jason.encode!(field["value"])}</dd>
+                <div :for={field <- message.display_content}>
+                  <dt>{field.label}</dt><dd>{field.value}</dd>
                 </div>
               </dl>
             </article>
           </div>
           <div id="participant-history" phx-update="stream">
             <p :for={{dom_id, event} <- @streams.history} id={dom_id}>
-              {event.label} · {event.inserted_at}
+              {event.label} · {@data.history_times[event.inserted_at]}
             </p>
           </div>
         </section>

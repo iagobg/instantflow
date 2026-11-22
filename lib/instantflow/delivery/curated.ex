@@ -333,19 +333,64 @@ defmodule Instantflow.Delivery.Curated do
 
         rows =
           Repo.all(
-            from [message: m] in query,
+            from [message: m, ticket: t] in query,
+              join: v in Version,
+              on: v.id == t.workflow_version_id,
               order_by: [desc: m.id],
               limit: 25,
               offset: ^((page - 1) * 25),
-              select: %{id: m.id, status: m.status, payload: m.payload}
+              select: %{
+                id: m.id,
+                status: m.status,
+                payload: m.payload,
+                types:
+                  fragment(
+                    """
+                      CASE WHEN ? = 'succeeded' THEN ARRAY(
+                        SELECT f->>'type' FROM jsonb_array_elements(?->'communications') AS c,
+                          jsonb_array_elements_text(c->'fields') WITH ORDINALITY AS r(ref,pos),
+                          jsonb_array_elements(?->'sections') AS s, jsonb_array_elements(s->'fields') AS f
+                        WHERE c->>'key' = ?->>'release' AND (s->>'key') || '.' || (f->>'key') = r.ref ORDER BY r.pos)
+                      ELSE ARRAY[]::text[] END
+                    """,
+                    m.status,
+                    v.definition,
+                    v.definition,
+                    m.payload
+                  )
+              }
           )
           |> Enum.map(fn row ->
+            content = if row.status == "succeeded", do: row.payload["content"], else: []
+
+            cells =
+              Enum.with_index(content, fn field, i -> {Enum.at(row.types, i), field["value"]} end)
+
             %{
               id: row.id,
               label: row.payload["label"],
               status: row.status,
-              content: if(row.status == "succeeded", do: row.payload["content"], else: [])
+              content: content,
+              cells: cells
             }
+          end)
+
+        labels =
+          rows
+          |> Enum.flat_map(& &1.cells)
+          |> Instantflow.Presentation.datetime_labels(scope.organization.timezone)
+
+        rows =
+          Enum.map(rows, fn row ->
+            display_content =
+              Enum.zip_with(row.content, row.cells, fn field, {type, value} ->
+                %{
+                  label: field["label"],
+                  value: Instantflow.Presentation.value(type, value, labels)
+                }
+              end)
+
+            row |> Map.delete(:cells) |> Map.put(:display_content, display_content)
           end)
 
         %{rows: rows, total: total, page: page, pages: pages}

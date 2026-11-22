@@ -35,10 +35,10 @@ defmodule InstantflowWeb.MessagesLive do
       <p id="message-count">{@data.total} mensagem(ns) · Simulação de entrega</p>
       <div id="curated-inbox" phx-update="stream">
         <article :for={{id, message} <- @streams.messages} id={id} class="card">
-          <h2>{message.label}</h2><p>{message.status}</p>
+          <h2>{message.label}</h2><p>{Instantflow.Presentation.message_status(message.status)}</p>
           <dl>
-            <div :for={field <- message.content}>
-              <dt>{field["label"]}</dt><dd>{value(field["value"])}</dd>
+            <div :for={field <- message.display_content}>
+              <dt>{field.label}</dt><dd>{field.value}</dd>
             </div>
           </dl>
         </article>
@@ -63,7 +63,4 @@ defmodule InstantflowWeb.MessagesLive do
     </Layouts.app>
     """
   end
-
-  defp value(value) when is_binary(value), do: value
-  defp value(value), do: Jason.encode!(value)
 end
