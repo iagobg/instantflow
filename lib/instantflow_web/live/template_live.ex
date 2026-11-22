@@ -5,12 +5,14 @@ defmodule InstantflowWeb.TemplateLive do
   alias Instantflow.{Identity, WorkflowCatalog, WorkflowCatalog.Templates, WorkflowRuntime}
 
   alias Instantflow.WorkflowCatalog.{
+    AssignmentAuthoring,
     Authoring,
     Definition,
     Diff,
     Graph,
     HandoffAuthoring,
     Interchange,
+    ViewAuthoring,
     Workspaces
   }
 
@@ -112,6 +114,49 @@ defmodule InstantflowWeb.TemplateLive do
          {:noreply,
           put_flash(socket, :error, "Escolha uma seção ou transição válida para este item.")}
   end
+
+  def handle_event(
+        "move-view-column",
+        %{"column" => ref, "direction" => direction},
+        %{assigns: %{collection: "views", conflict: nil, draft: %{published_version_id: nil}}} =
+          socket
+      ) do
+    form = socket.assigns.item_form
+
+    case ViewAuthoring.move_column(selections(form[:columns].value), ref, direction) do
+      {:ok, columns} ->
+        params =
+          Map.get_lazy(socket.assigns.pending_forms, "item", fn ->
+            fields = [:key, :label, :type | Map.keys(ViewAuthoring.types())]
+            Map.new(fields, &{Atom.to_string(&1), form[&1].value})
+          end)
+          |> Map.put("columns", columns)
+
+        pending = Map.put(socket.assigns.pending_forms, "item", params)
+        {:noreply, socket |> assign(pending_forms: pending) |> restore_pending_forms()}
+
+      :error ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("move-view-column", _, socket), do: {:noreply, socket}
+
+  def handle_event("new-calendar", _, %{assigns: %{draft: %{published_version_id: nil}}} = socket) do
+    form =
+      socket.assigns.view_fields.dates
+      |> ViewAuthoring.new_calendar()
+      |> Authoring.form()
+      |> to_form(as: :item)
+
+    {:noreply,
+     socket
+     |> select_item("views", nil, nil)
+     |> assign(item_form: form)
+     |> focus_control("item_key")}
+  end
+
+  def handle_event("new-calendar", _, socket), do: {:noreply, socket}
 
   def handle_event(
         "new-budget-binding",
@@ -817,12 +862,7 @@ defmodule InstantflowWeb.TemplateLive do
       participant_audience_options: participant_audience_options(d),
       communication_options:
         Enum.map(Map.get(d, "communications", []), &{&1["label"], &1["key"]}),
-      assignment_options:
-        for(
-          section <- d["sections"],
-          section["assignment"],
-          do: {section["label"], section["key"]}
-        ),
+      assignment_options: AssignmentAuthoring.section_options(d),
       relationship_options: Enum.map(Map.get(d, "participants", []), &{&1["label"], &1["key"]}),
       budget_binding_options:
         for(
@@ -856,6 +896,7 @@ defmodule InstantflowWeb.TemplateLive do
       advanced_form: to_form(%{"json" => Interchange.encode(d)}, as: :advanced),
       role_options: Enum.map(d["role_requirements"], &{&1["label"], &1["key"]}),
       stage_options: Enum.map(d["stages"], &{&1["label"], &1["key"]}),
+      view_fields: ViewAuthoring.field_options(fields),
       field_options:
         Enum.map(fields, fn {key, field} ->
           {field["label"] <> " · " <> key, key}
@@ -1059,11 +1100,8 @@ defmodule InstantflowWeb.TemplateLive do
     assign(socket,
       collection: c,
       collection_label: @labels[c],
-      custom_assignment_managers:
-        Enum.any?(
-          get_in(item, ["assignment", "managers"]) || [],
-          &(&1["scope"] not in ~w(assigned_department workflow_department))
-        ),
+      original_view: if(c == "views", do: item, else: %{}),
+      custom_assignment_managers: AssignmentAuthoring.custom_managers?(item),
       parent: p,
       original: key,
       picker:
@@ -1556,6 +1594,16 @@ defmodule InstantflowWeb.TemplateLive do
             :if={is_nil(@draft.published_version_id)}
             type="button"
             class="btn"
+            id="new-calendar"
+            phx-click="new-calendar"
+            data-confirm={
+              if Map.has_key?(@pending_forms, "item"), do: "Descartar as alterações do item atual?"
+            }
+          >Adicionar calendário</button>
+          <button
+            :if={is_nil(@draft.published_version_id)}
+            type="button"
+            class="btn"
             id="new-budget-binding"
             phx-click="new-budget-binding"
             data-confirm={
@@ -1770,74 +1818,12 @@ defmodule InstantflowWeb.TemplateLive do
                   field={@item_form[:reference_relationship]}
                   label="Chave do relacionamento de referência"
                 />
-                <fieldset
-                  id="document-review-settings"
-                  hidden={@item_form[:type].value != "attachment"}
-                >
-                  <legend>Revisão do documento</legend>
-                  <.input
-                    field={@item_form[:document_reviewer_scope]}
-                    type="select"
-                    label="Quem pode revisar o documento"
-                    options={
-                      [
-                        {"Papéis em um departamento", "workflow_department"},
-                        {"Pessoa atribuída a uma seção", "assigned_user"}
-                      ] ++
-                        if(@item_form[:document_reviewer_scope].value == "custom",
-                          do: [{"Manter revisores existentes", "custom"}],
-                          else: []
-                        )
-                    }
-                  />
-                  <div :if={@item_form[:document_reviewer_scope].value == "assigned_user"}>
-                    <.input
-                      field={@item_form[:document_assignment_key]}
-                      type="select"
-                      label="Atribuição responsável pela revisão"
-                      options={@assignment_options}
-                      prompt="Escolha a seção com atribuição"
-                      required={@item_form[:type].value == "attachment"}
-                    />
-                    <p :if={@assignment_options == []}>
-                      Configure a atribuição de uma pessoa na seção antes de selecionar o revisor.
-                    </p>
-                  </div>
-                  <div :if={@item_form[:document_reviewer_scope].value == "workflow_department"}>
-                    <.input
-                      field={@item_form[:document_reviewers]}
-                      type="select"
-                      multiple
-                      label="Papéis revisores"
-                      options={@role_options}
-                    />
-                    <.input
-                      field={@item_form[:document_department]}
-                      type="select"
-                      label="Departamento revisor"
-                      options={@department_bindings}
-                      prompt="Selecione o departamento"
-                    />
-                  </div>
-                  <.input
-                    field={@item_form[:document_max_bytes]}
-                    type="number"
-                    label="Limite do documento em bytes"
-                    min="1"
-                    max="5242880"
-                  />
-                  <.input
-                    field={@item_form[:document_media_types]}
-                    type="select"
-                    multiple
-                    label="Formatos do documento"
-                    options={[
-                      {"PDF", "application/pdf"},
-                      {"PNG", "image/png"},
-                      {"JPEG", "image/jpeg"}
-                    ]}
-                  />
-                </fieldset>
+                <InstantflowWeb.DocumentAuthoringComponents.review
+                  form={@item_form}
+                  assignment_options={@assignment_options}
+                  role_options={@role_options}
+                  department_bindings={@department_bindings}
+                />
               </div>
               <div :if={@collection == "access"}>
                 <.input field={@item_form[:role]} type="select" label="Papel" options={@role_options} /><.input
@@ -1896,84 +1882,16 @@ defmodule InstantflowWeb.TemplateLive do
                     else: "Não se aplica"
                 }
               />
-              <div :if={@collection == "views"}>
-                <.input
-                  field={@item_form[:visibility_roles]}
-                  type="select"
-                  multiple
-                  label="Visibilidade (vazio usa acesso ao registro)"
-                  options={@role_options}
-                />
-                <.input
-                  field={@item_form[:view_filters]}
-                  type="select"
-                  multiple
-                  label="Filtros por campos escalares"
-                  options={@field_options}
-                />
-                <.input
-                  field={@item_form[:sort_field]}
-                  type="select"
-                  label="Ordenar por"
-                  options={[
-                    {"Registro", "id"},
-                    {"Etapa", "stage"},
-                    {"Urgência declarada", "urgency"} | @field_options
-                  ]}
-                />
-                <.input
-                  field={@item_form[:sort_direction]}
-                  type="select"
-                  label="Direção"
-                  options={[{"Crescente", "asc"}, {"Decrescente", "desc"}]}
-                />
-                <.input
-                  field={@item_form[:calendar_field]}
-                  type="select"
-                  label="Data/instante do calendário"
-                  prompt="Não configurado"
-                  options={@field_options}
-                />
-                <.input
-                  field={@item_form[:urgency_field]}
-                  type="select"
-                  label="Campo de urgência"
-                  prompt="Não configurado"
-                  options={@field_options}
-                />
-                <.input
-                  field={@item_form[:urgency_values]}
-                  type="textarea"
-                  label="Urgências em ordem (a primeira é a mais alta)"
-                />
-                <.input
-                  field={@item_form[:assignment_section]}
-                  type="select"
-                  label="Seção com atribuição nominal"
-                  prompt="Não configurado"
-                  options={@section_options}
-                />
-                <.input
-                  field={@item_form[:type]}
-                  type="select"
-                  label="Visualização"
-                  options={[
-                    {"Tabela", "table"},
-                    {"Quadro por etapa", "board"},
-                    {"Calendário", "calendar"},
-                    {"Atribuições", "assignments"}
-                  ]}
-                /><.input
-                  field={@item_form[:columns]}
-                  type="select"
-                  multiple
-                  label="Colunas"
-                  options={[
-                    {"Etapa", "stage"},
-                    {"Departamento atribuído", "assigned_department"} | @field_options
-                  ]}
-                />
-              </div>
+              <InstantflowWeb.ViewAuthoringComponents.settings
+                :if={@collection == "views"}
+                form={@item_form}
+                fields={@field_options}
+                view_fields={@view_fields}
+                roles={@role_options}
+                assignments={@assignment_options}
+                original={@original_view}
+                locked={@draft.published_version_id != nil || @conflict != nil}
+              />
               <div :if={@collection == "actions"}>
                 <.input
                   field={@item_form[:type]}
@@ -2093,73 +2011,12 @@ defmodule InstantflowWeb.TemplateLive do
                   label="Visibilidade do histórico"
                   options={[{"Participantes", "participants"}, {"Somente atores", "actors"}]}
                 />
-                <.input
-                  :if={@item_form[:guard_op].value != "positive_fields"}
-                  field={@item_form[:guard_communication]}
-                  type="select"
-                  label="Comunicação exigida"
-                  prompt="Selecione"
-                  options={@communication_options}
+                <InstantflowWeb.GuardAuthoringComponents.condition
+                  form={@item_form}
+                  definition={@draft.definition}
+                  fields={@field_options}
+                  communications={@communication_options}
                 />
-                <.input
-                  field={@item_form[:guard_op]}
-                  type="select"
-                  label="Condição para avançar"
-                  options={[
-                    {"Sem condição adicional", ""},
-                    {"Campo preenchido", "present"},
-                    {"Igual", "eq"},
-                    {"Todos os campos selecionados maiores que zero", "positive_fields"},
-                    {"Maior que", "gt"},
-                    {"Maior ou igual", "gte"},
-                    {"Menor que", "lt"},
-                    {"Menor ou igual", "lte"},
-                    {"Pertence à lista", "in"},
-                    {"Entrega simulada concluída", "delivery_succeeded"},
-                    {"Comunicação selecionada concluída", "communication_succeeded"},
-                    {"Arquivo disponível", "attachment_ready"},
-                    {"Todas as condições", "all"},
-                    {"Qualquer condição", "any"}
-                  ]}
-                />
-                <.input
-                  :if={@item_form[:guard_op].value == "positive_fields"}
-                  field={@item_form[:guard_positive_fields]}
-                  type="select"
-                  multiple
-                  required
-                  label="Campos que devem ser maiores que zero"
-                  options={Authoring.positive_field_options(@draft.definition)}
-                />
-                <.input
-                  :if={@item_form[:guard_op].value != "positive_fields"}
-                  field={@item_form[:guard_field]}
-                  type="select"
-                  label="Campo da condição"
-                  options={@field_options}
-                  prompt="Selecione"
-                /><.input
-                  :if={@item_form[:guard_op].value != "positive_fields"}
-                  field={@item_form[:guard_value]}
-                  label="Valor (número, true/false, texto ou lista JSON)"
-                /><.input
-                  :if={@item_form[:guard_op].value != "positive_fields"}
-                  field={@item_form[:guard_kind]}
-                  type="select"
-                  label="Entrega da condição"
-                  options={[
-                    {"Notificação simulada", "simulate_notification"},
-                    {"Provisionamento simulado", "simulate_provisioning"},
-                    {"Pagamento simulado", "simulate_payment"}
-                  ]}
-                />
-                <details :if={@item_form[:guard_op].value != "positive_fields"}>
-                  <summary>Condições agrupadas (JSON declarativo)</summary><.input
-                    field={@item_form[:guard_json]}
-                    type="textarea"
-                    label="Grupo all/any; máximo de 8 níveis e 20 condições por grupo"
-                  />
-                </details>
               </div>
             </div><button
               id="save-template-item"

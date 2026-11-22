@@ -716,6 +716,8 @@ defmodule Instantflow.WorkflowRuntime.Projections do
                 else: []
           end)
 
+        {date_kind, date} = calendar_date(view, fields, sections, ticket.id, cells)
+
         %{
           id: ticket.id,
           title:
@@ -733,18 +735,8 @@ defmodule Instantflow.WorkflowRuntime.Projections do
           assignment: assignments[{ticket.id, view["assignment_section"]}],
           urgency:
             projected_value(sections, ticket.id, view["urgency"] && view["urgency"]["field"]),
-          date_kind:
-            if(view["calendar_field"],
-              do: fields[view["calendar_field"]]["type"]
-            ),
-          date:
-            projected_value(sections, ticket.id, view["calendar_field"]) ||
-              Enum.find_value(cells, fn cell ->
-                field =
-                  fields[cell.key]
-
-                if field && field["type"] == "date", do: cell.value
-              end),
+          date_kind: date_kind,
+          date: date,
           cells: cells
         }
       end)
@@ -794,6 +786,23 @@ defmodule Instantflow.WorkflowRuntime.Projections do
         |> Enum.map(fn {id, count} -> %{id: id, label: result.stage_labels[id], count: count} end)
     }
   end
+
+  defp calendar_date(%{"calendar_field" => ref}, fields, sections, id, _cells)
+       when is_binary(ref) do
+    {fields[ref]["type"], projected_value(sections, id, ref)}
+  end
+
+  # Older calendars infer their date from the first populated, readable date column.
+  defp calendar_date(%{"type" => "calendar"}, fields, _, _, cells) do
+    date =
+      Enum.find_value(cells, fn cell ->
+        if get_in(fields, [cell.key, "type"]) == "date", do: cell.value
+      end)
+
+    {"date", date}
+  end
+
+  defp calendar_date(_, _, _, _, _), do: {nil, nil}
 
   defp projected_value(_, _, nil), do: nil
 

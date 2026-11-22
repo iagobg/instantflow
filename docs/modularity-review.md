@@ -85,3 +85,18 @@ The common path no longer selects school/restaurant behavior by example keys.
 Closed capability registries, one authoritative transaction and server-side
 current authorization remain architectural constraints. Dynamic plugins, arbitrary
 template code and customer launch readiness are outside this acceptance.
+
+## Visual builder extensions reviewed on 2026-11-22
+
+The school examples exercise combinations of reusable rules. The strongest case for sharing code is the reservation in purchasing and field trips. Both use the same budget effect and local account mapping. Purchasing posts its expense when the order is confirmed. A field trip posts at final safety approval, after an affirmative answer. The process definition chooses the transition, authorized role and condition for each effect.
+
+| Extension | Reusable parts | How they fit together |
+| --- | --- | --- |
+| Enrollment correction | `HandoffAuthoring` and `HandoffPanel` | One editor configures the outgoing and return transitions, verified participant relationship, shared sections and participant page. Keeping the edit atomic prevents the two directions from diverging. |
+| Purchasing | `BudgetAuthoring` and `BudgetAuthoringComponents` | A transition can reserve, post, release, check receipt or reverse using a symbolic budget mapped to a local account. The ledger enforces balances, separation of duties and transaction integrity. |
+| Incident follow-up | `AssignmentAuthoring` and `DocumentAuthoring`, each with its own form component | A section can restrict its notes to its named assignee. A document field can independently select that section’s assignee as its reviewer. The two rules can also be used separately. |
+| Field trips | `ViewAuthoring`, `GuardAuthoring` and the purchasing budget editor | A calendar projects authorized ticket data. An approval condition compares a typed field. The final transition combines a safety role, an affirmative answer and posting the reservation. |
+
+The shared editor still owns draft selection, pending changes, conflicts and publication. Each feature editor reads and writes its part of the portable definition. Runtime authorization and execution stay in their existing owners. Adding a process with a different combination of these features requires configuration through the builder.
+
+The next extraction candidate is actor selection. Section access, transition permissions and assignment managers each choose roles and scopes, but accept different kinds of actors. Share the role and department option construction when extending those controls, while keeping the allowed scopes and validation explicit at each use. A second opportunity is discoverability in the admin interface. Today the admin assembles the pieces across sections, transitions and views. A guided setup that reuses those editors could reduce navigation for frequently repeated combinations. The school browser rehearsals verify that those combinations work. Observation of an unaided administrator would establish which steps actually need guidance.

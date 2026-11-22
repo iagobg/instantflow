@@ -22,6 +22,11 @@
 .template-items .request-row { flex-wrap: wrap; }
 .template-items .request-row > div { min-width: 160px; }
 .template-grid select[multiple] { min-height: 120px; }
+.view-column-order { min-width: 0; margin: 0 0 1rem; padding: 0; border: 0; }
+.view-column-order ol { margin: 0; padding-inline-start: 1.5rem; }
+.view-column-order li { padding: .35rem 0; overflow-wrap: anywhere; }
+.view-column-order li > div { display: inline-flex; gap: .3rem; margin-inline-start: .4rem; }
+.view-column-order .btn { min-height: 2.25rem; padding: .3rem .65rem; }
 .template-section pre { max-height: 350px; overflow: auto; padding: 12px; background: var(--if-bg); border: 1px solid var(--if-border); white-space: pre-wrap; overflow-wrap: anywhere; }
 .diff-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .role-preview { border-top: 1px solid var(--if-border); padding: 16px 0; }

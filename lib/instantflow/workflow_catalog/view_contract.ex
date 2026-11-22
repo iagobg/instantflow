@@ -2,6 +2,14 @@ defmodule Instantflow.WorkflowCatalog.ViewContract do
   @moduledoc "Pure bounded configured view references and typed query declarations."
   alias Instantflow.WorkflowCatalog.Definition
 
+  def date_field?(%{"type" => type}), do: type in ~w(date datetime)
+  def date_field?(_), do: false
+
+  def scalar_field?(%{"type" => type}),
+    do: type not in ~w(attachment directory_reference multiple_choice long_text)
+
+  def scalar_field?(_), do: false
+
   def validate(d) do
     fields = Definition.fields(d)
     roles = Enum.map(d["role_requirements"], & &1["key"])
@@ -32,11 +40,11 @@ defmodule Instantflow.WorkflowCatalog.ViewContract do
 
           unsupported =
               Enum.find(refs, fn {_, ref} ->
-                fields[ref]["type"] in ~w(attachment directory_reference multiple_choice long_text)
+                not scalar_field?(fields[ref])
               end) ->
             ["#{path}.#{elem(unsupported, 0)}: selecione um campo escalar compatível."]
 
-          v["calendar_field"] && fields[v["calendar_field"]]["type"] not in ~w(date datetime) ->
+          v["calendar_field"] && not date_field?(fields[v["calendar_field"]]) ->
             ["#{path}.calendar_field: selecione uma data ou instante."]
 
           v["urgency"] &&

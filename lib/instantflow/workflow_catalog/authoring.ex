@@ -1,81 +1,59 @@
 defmodule Instantflow.WorkflowCatalog.Authoring do
   @moduledoc "Fixed, typed authoring controls over the declarative contract. No dynamic atoms or executable code."
-  alias Instantflow.WorkflowCatalog.{Definition, Interchange}
+  alias Instantflow.WorkflowCatalog.{
+    AssignmentAuthoring,
+    BudgetAuthoring,
+    Definition,
+    DocumentAuthoring,
+    GuardAuthoring,
+    ViewAuthoring
+  }
 
   @collections ~w(stages sections fields access transitions actions roles bindings views participants communications)
   @types %{
-    key: :string,
-    label: :string,
-    type: :string,
-    initial: :boolean,
-    terminal: :boolean,
-    classification: :string,
-    role: :string,
-    scope: :string,
-    department_binding: :string,
-    assignment_key: :string,
-    assignment_enabled: :boolean,
-    assignee_role: :string,
-    assignee_department: :string,
-    assignment_managers: {:array, :string},
-    assignment_stages: {:array, :string},
-    assignee_only: :boolean,
-    assignee_edit_stages: {:array, :string},
-    relationship: :string,
-    recipient_relationship: :string,
-    message_fields: {:array, :string},
-    guard_communication: :string,
-    manager_roles: {:array, :string},
-    candidate_roles: {:array, :string},
-    reference_target: :string,
-    reference_relationship: :string,
-    document_reviewer_scope: :string,
-    document_assignment_key: :string,
-    document_reviewers: {:array, :string},
-    document_department: :string,
-    document_max_bytes: :integer,
-    document_media_types: {:array, :string},
-    read: :boolean,
-    edit_stages: {:array, :string},
-    options: :string,
-    currency: :string,
-    from: :string,
-    to: :string,
-    kind: :string,
-    requester_roles: {:array, :string},
-    department_roles: {:array, :string},
-    fixed_department_actors: {:array, :string},
-    finance_operation: :string,
-    account_binding: :string,
-    amount_field: :string,
-    quantity_field: :string,
-    received_field: :string,
-    required_fields: {:array, :string},
-    require_reason: :boolean,
-    disallow_requester: :boolean,
-    finance_sensitive: :boolean,
-    history_visibility: :string,
-    behavior: :string,
-    columns: {:array, :string},
-    visibility_roles: {:array, :string},
-    view_filters: {:array, :string},
-    sort_field: :string,
-    sort_direction: :string,
-    calendar_field: :string,
-    urgency_field: :string,
-    urgency_values: :string,
-    assignment_section: :string,
-    reset_sections: {:array, :string},
-    invalidate_approvals: {:array, :string},
-    reset_enabled: :boolean,
-    creates: :boolean,
-    guard_op: :string,
-    guard_positive_fields: {:array, :string},
-    guard_field: :string,
-    guard_value: :string,
-    guard_kind: :string,
-    guard_json: :string
-  }
+           key: :string,
+           label: :string,
+           type: :string,
+           initial: :boolean,
+           terminal: :boolean,
+           classification: :string,
+           role: :string,
+           scope: :string,
+           department_binding: :string,
+           assignment_key: :string,
+           relationship: :string,
+           recipient_relationship: :string,
+           message_fields: {:array, :string},
+           manager_roles: {:array, :string},
+           candidate_roles: {:array, :string},
+           reference_target: :string,
+           reference_relationship: :string,
+           read: :boolean,
+           edit_stages: {:array, :string},
+           options: :string,
+           currency: :string,
+           from: :string,
+           to: :string,
+           kind: :string,
+           requester_roles: {:array, :string},
+           department_roles: {:array, :string},
+           fixed_department_actors: {:array, :string},
+           required_fields: {:array, :string},
+           require_reason: :boolean,
+           disallow_requester: :boolean,
+           finance_sensitive: :boolean,
+           history_visibility: :string,
+           behavior: :string,
+           reset_sections: {:array, :string},
+           invalidate_approvals: {:array, :string},
+           reset_enabled: :boolean,
+           creates: :boolean
+         }
+         |> Map.merge(GuardAuthoring.types())
+         |> Map.merge(AssignmentAuthoring.types())
+         |> Map.merge(DocumentAuthoring.types())
+         |> Map.merge(BudgetAuthoring.types())
+         |> Map.merge(ViewAuthoring.types())
 
   def collections, do: @collections
 
@@ -84,11 +62,6 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
       ~w(short_text long_text integer money date datetime boolean single_choice multiple_choice directory_reference attachment)
 
   def form(item \\ %{}, definition \\ nil) do
-    positive_fields = positive_guard_fields(item["guard"], definition)
-    assignment = item["assignment"]
-    private_access = private_assignee_access(item)
-    reviewers = get_in(item, ["document_policy", "reviewers"]) || []
-
     data = %{
       key: item["key"],
       label: item["label"],
@@ -103,31 +76,13 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
           get_in(item, ["managers", Access.at(0), "department_binding"]) ||
           get_in(item, ["release_actors", Access.at(0), "department_binding"]),
       assignment_key: item["assignment_key"],
-      assignment_enabled: assignment != nil,
-      assignee_role: assignment["role"],
-      assignee_department: assignment["department_binding"],
-      assignment_stages: assignment["stages"] || [],
-      assignment_managers:
-        for(actor <- assignment["managers"] || [], key = manager_key(actor), do: key),
-      assignee_only: private_access != nil,
-      assignee_edit_stages: (private_access && private_access["edit_stages"]) || [],
       relationship: item["relationship"],
       recipient_relationship: item["recipient_relationship"],
       message_fields: Enum.filter(item["fields"] || [], &is_binary/1),
-      guard_communication: get_in(item, ["guard", "communication"]),
       manager_roles: for(a <- item["managers"] || item["release_actors"] || [], do: a["role"]),
       candidate_roles: item["candidate_roles"] || [],
       reference_target: get_in(item, ["reference", "target"]),
       reference_relationship: get_in(item, ["reference", "relationship"]),
-      document_reviewer_scope: document_reviewer_scope(reviewers, definition),
-      document_assignment_key: get_in(reviewers, [Access.at(0), "assignment_key"]),
-      document_reviewers: for(a <- reviewers, a["scope"] == "workflow_department", do: a["role"]),
-      document_department:
-        get_in(item, ["document_policy", "reviewers", Access.at(0), "department_binding"]),
-      document_max_bytes: get_in(item, ["document_policy", "max_bytes"]) || 5_242_880,
-      document_media_types:
-        get_in(item, ["document_policy", "media_types"]) ||
-          ~w(application/pdf image/png image/jpeg),
       read: Map.get(item, "read", true),
       edit_stages: item["edit_stages"] || [],
       options: Enum.join(item["options"] || [], "\n"),
@@ -144,41 +99,25 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
           a["scope"] == "workflow_department",
           do: "#{a["role"]}:#{a["department_binding"]}"
         ),
-      finance_operation: get_in(item, ["finance", "operation"]),
-      account_binding: get_in(item, ["finance", "account_binding"]),
-      amount_field: get_in(item, ["finance", "amount_field"]),
-      quantity_field: get_in(item, ["finance", "quantity_field"]),
-      received_field: get_in(item, ["finance", "received_field"]),
       required_fields: item["required_fields"] || [],
       require_reason: item["require_reason"] || false,
       disallow_requester: item["disallow_requester"] || false,
       finance_sensitive: item["finance_sensitive"] || false,
       history_visibility: item["history_visibility"] || "participants",
       behavior: item["behavior"] || "success",
-      columns: item["columns"] || [],
-      visibility_roles: item["visibility_roles"] || [],
-      view_filters: item["filters"] || [],
-      sort_field: get_in(item, ["sort", "field"]) || "id",
-      sort_direction: get_in(item, ["sort", "direction"]) || "desc",
-      calendar_field: item["calendar_field"] || "",
-      urgency_field: get_in(item, ["urgency", "field"]) || "",
-      urgency_values: Enum.join(get_in(item, ["urgency", "values"]) || [], "\n"),
-      assignment_section: item["assignment_section"] || "",
       reset_sections: get_in(item, ["reset", "sections"]) || [],
       invalidate_approvals: get_in(item, ["reset", "invalidate_approvals"]) || [],
       reset_enabled: Map.has_key?(item, "reset"),
-      creates: definition != nil and item["key"] in definition["creation"]["roles"],
-      guard_op: if(positive_fields == [], do: item["guard"]["op"] || "", else: "positive_fields"),
-      guard_positive_fields: positive_fields,
-      guard_field: item["guard"]["field"],
-      guard_value:
-        if(item["guard"] && Map.has_key?(item["guard"], "value"),
-          do: Jason.encode!(item["guard"]["value"]),
-          else: ""
-        ),
-      guard_kind: item["guard"]["kind"],
-      guard_json: Interchange.encode(item["guard"])
+      creates: definition != nil and item["key"] in definition["creation"]["roles"]
     }
+
+    data =
+      data
+      |> Map.merge(GuardAuthoring.form(item["guard"], definition))
+      |> Map.merge(AssignmentAuthoring.form(item))
+      |> Map.merge(DocumentAuthoring.form(item, definition))
+      |> Map.merge(BudgetAuthoring.form(item))
+      |> Map.merge(ViewAuthoring.form(item))
 
     Ecto.Changeset.change({data, @types})
   end
@@ -194,7 +133,7 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
     old = Enum.find(current, &(identity(&1, collection) == original_key)) || %{}
     # Editing metadata must preserve policies omitted by older or partial forms.
     source =
-      if collection in ~w(transitions bindings fields sections),
+      if collection in ~w(transitions bindings fields sections views),
         do: form(old, definition),
         else: form()
 
@@ -263,68 +202,31 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
     roles = Enum.map(d["role_requirements"], & &1["key"])
     destination = item["department_binding"]
 
-    cond do
-      item["finance"] != old["finance"] and item["finance"]["operation"] == "complete" and
-          item["finance"]["quantity_field"] == item["finance"]["received_field"] ->
-        {:error,
-         {:invalid_definition,
-          ["Selecione campos diferentes para a quantidade solicitada e a recebida."]}}
+    with :ok <- BudgetAuthoring.validate(old["finance"], item["finance"], d) do
+      cond do
+        Enum.any?(actors, &(not Definition.valid_actor?(&1, roles, d))) ->
+          {:error,
+           {:invalid_definition, ["Selecione papéis e departamentos declarados no processo."]}}
 
-      item["finance"] != old["finance"] and not Definition.valid_finance?(item["finance"], d) ->
-        {:error,
-         {:invalid_definition,
-          ["Selecione um vínculo de orçamento e campos compatíveis com a operação financeira."]}}
+        destination != old["department_binding"] and not is_nil(destination) and
+            not Enum.any?(
+              d["bindings"],
+              &(&1["type"] == "department" and &1["key"] == destination)
+            ) ->
+          {:error,
+           {:invalid_definition, ["Selecione um vínculo de departamento para o destino."]}}
 
-      Enum.any?(actors, &(not Definition.valid_actor?(&1, roles, d))) ->
-        {:error,
-         {:invalid_definition, ["Selecione papéis e departamentos declarados no processo."]}}
-
-      destination != old["department_binding"] and not is_nil(destination) and
-          not Enum.any?(d["bindings"], &(&1["type"] == "department" and &1["key"] == destination)) ->
-        {:error, {:invalid_definition, ["Selecione um vínculo de departamento para o destino."]}}
-
-      true ->
-        :ok
+        true ->
+          :ok
+      end
     end
   end
 
-  defp validate_edit("sections", old, %{"assignment" => spec} = section, d) do
-    roles = Enum.map(d["role_requirements"], & &1["key"])
-    stages = Enum.map(d["stages"], & &1["key"])
+  defp validate_edit("sections", old, section, d),
+    do: AssignmentAuthoring.validate(old, section, d)
 
-    assignee = %{
-      "scope" => "workflow_department",
-      "role" => spec["role"],
-      "department_binding" => spec["department_binding"]
-    }
-
-    private_access = private_assignee_access(section)
-
-    cond do
-      spec != old["assignment"] and not Definition.valid_actor?(assignee, roles, d) ->
-        {:error,
-         {:invalid_definition,
-          ["Escolha um papel e um departamento do processo para a pessoa atribuída."]}}
-
-      spec != old["assignment"] and
-          (spec["managers"] == [] or
-             not Enum.all?(spec["managers"], &Definition.valid_actor?(&1, roles, d))) ->
-        {:error, {:invalid_definition, ["Selecione quem pode atribuir uma pessoa a esta seção."]}}
-
-      spec != old["assignment"] and
-          (spec["stages"] == [] or not Enum.all?(spec["stages"], &(&1 in stages))) ->
-        {:error,
-         {:invalid_definition, ["Selecione as etapas em que é possível fazer a atribuição."]}}
-
-      private_access && private_access != private_assignee_access(old) &&
-          not Enum.all?(private_access["edit_stages"], &(&1 in stages)) ->
-        {:error,
-         {:invalid_definition, ["Escolha etapas existentes para editar as notas privadas."]}}
-
-      true ->
-        :ok
-    end
-  end
+  defp validate_edit("views", old, item, definition),
+    do: ViewAuthoring.validate_calendar(old, item, definition)
 
   defp validate_edit(_, _, _, _), do: :ok
 
@@ -491,36 +393,7 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
         "access" => access
       })
 
-    if v.assignment_enabled do
-      assignment = %{
-        "role" => v.assignee_role,
-        "department_binding" => v.assignee_department,
-        "stages" => v.assignment_stages,
-        "managers" => assignment_managers(old["assignment"], v.assignment_managers)
-      }
-
-      section = Map.put(section, "assignment", assignment)
-
-      if v.assignee_only do
-        %{
-          section
-          | "classification" => "restricted",
-            "access" => [
-              %{
-                "role" => v.assignee_role,
-                "scope" => "assigned_user",
-                "assignment_key" => v.key,
-                "read" => true,
-                "edit_stages" => v.assignee_edit_stages
-              }
-            ]
-        }
-      else
-        section
-      end
-    else
-      section
-    end
+    AssignmentAuthoring.apply_to(section, v, old["assignment"])
   end
 
   defp build("fields", v, old, definition) do
@@ -528,17 +401,7 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
 
     cond do
       v.type == "attachment" ->
-        case document_actors(v, old, definition) do
-          [] ->
-            field
-
-          reviewers ->
-            Map.put(field, "document_policy", %{
-              "reviewers" => reviewers,
-              "max_bytes" => v.document_max_bytes,
-              "media_types" => v.document_media_types
-            })
-        end
+        DocumentAuthoring.apply_to(field, v, old, definition)
 
       v.type == "directory_reference" and v.reference_target not in [nil, ""] ->
         Map.put(field, "reference", %{
@@ -576,38 +439,7 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
 
   defp build("actions", v, _, _), do: %{"type" => v.type, "behavior" => v.behavior}
 
-  defp build("views", v, _, _) do
-    view =
-      Map.merge(base(v), %{
-        "type" => v.type,
-        "columns" => v.columns,
-        "filters" => v.view_filters,
-        "sort" => %{"field" => v.sort_field, "direction" => v.sort_direction}
-      })
-
-    view =
-      if v.visibility_roles == [],
-        do: view,
-        else: Map.put(view, "visibility_roles", v.visibility_roles)
-
-    view =
-      if v.calendar_field in [nil, ""],
-        do: view,
-        else: Map.put(view, "calendar_field", v.calendar_field)
-
-    view =
-      if v.assignment_section in [nil, ""],
-        do: view,
-        else: Map.put(view, "assignment_section", v.assignment_section)
-
-    if v.urgency_field in [nil, ""],
-      do: view,
-      else:
-        Map.put(view, "urgency", %{
-          "field" => v.urgency_field,
-          "values" => String.split(v.urgency_values || "", "\n", trim: true)
-        })
-  end
+  defp build("views", values, old, _), do: ViewAuthoring.build(values, old)
 
   defp build("transitions", v, old, d) do
     fixed =
@@ -632,16 +464,16 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
         "kind" => v.kind,
         "actors" => actors,
         "required_fields" => v.required_fields,
-        "require_reason" => v.require_reason or v.finance_operation == "reverse",
+        "require_reason" => v.require_reason,
         "disallow_requester" => v.disallow_requester,
-        "finance_sensitive" => v.finance_sensitive or v.finance_operation in ~w(reserve reverse),
+        "finance_sensitive" => v.finance_sensitive,
         "history_visibility" => v.history_visibility,
         "actions" => old["actions"] || [],
-        "guard" => guard(v, d, old["guard"])
+        "guard" => GuardAuthoring.build(v, d, old["guard"])
       })
 
     item = Map.merge(Map.take(old, ~w(calculation requires_calculation handoff)), item)
-    item = put_finance(item, v, old["finance"])
+    item = BudgetAuthoring.apply_to(item, v, old["finance"])
 
     item =
       if v.reset_enabled,
@@ -655,191 +487,5 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
     if v.department_binding in [nil, ""],
       do: item,
       else: Map.put(item, "department_binding", v.department_binding)
-  end
-
-  defp document_reviewer_scope([], _definition), do: "workflow_department"
-
-  defp document_reviewer_scope(
-         [%{"scope" => "assigned_user", "role" => role, "assignment_key" => key}],
-         definition
-       ) do
-    if assigned_role(definition, key) == role, do: "assigned_user", else: "custom"
-  end
-
-  defp document_reviewer_scope(reviewers, _definition) do
-    case Enum.uniq_by(reviewers, &{&1["scope"], &1["department_binding"]}) do
-      [%{"scope" => "workflow_department"}] -> "workflow_department"
-      _ -> "custom"
-    end
-  end
-
-  defp document_actors(%{document_reviewer_scope: "custom"}, old, _) do
-    old["document_policy"]["reviewers"] || raise ArgumentError
-  end
-
-  defp document_actors(
-         %{document_reviewer_scope: "assigned_user", document_assignment_key: key},
-         _,
-         definition
-       ) do
-    role = assigned_role(definition, key) || raise ArgumentError
-    [%{"scope" => "assigned_user", "role" => role, "assignment_key" => key}]
-  end
-
-  defp document_actors(%{document_reviewer_scope: "workflow_department"} = values, _, _) do
-    for role <- values.document_reviewers do
-      %{
-        "scope" => "workflow_department",
-        "role" => role,
-        "department_binding" => values.document_department
-      }
-    end
-  end
-
-  defp assigned_role(definition, key) do
-    section = Enum.find((definition || %{})["sections"] || [], &(&1["key"] == key))
-    get_in(section, ["assignment", "role"])
-  end
-
-  defp private_assignee_access(%{
-         "classification" => "restricted",
-         "key" => key,
-         "assignment" => %{"role" => role},
-         "access" => [
-           %{"scope" => "assigned_user", "role" => role, "assignment_key" => key, "read" => true} =
-             access
-         ]
-       }),
-       do: access
-
-  defp private_assignee_access(_), do: nil
-
-  defp manager_key(%{
-         "scope" => "workflow_department",
-         "role" => role,
-         "department_binding" => dep
-       }),
-       do: "#{role}:#{dep}"
-
-  defp manager_key(%{"scope" => "assigned_department", "role" => role}), do: "#{role}:"
-  defp manager_key(_), do: nil
-
-  defp assignment_managers(previous, keys) do
-    # Keep unrepresented imported actors and stable order for untouched declarations.
-    kept =
-      Enum.filter(previous["managers"] || [], fn actor ->
-        key = manager_key(actor)
-        is_nil(key) or key in keys
-      end)
-
-    added =
-      for key <- keys -- Enum.map(kept, &manager_key/1) do
-        case String.split(key, ":", parts: 2) do
-          [role, ""] ->
-            %{"role" => role, "scope" => "assigned_department"}
-
-          [role, department] ->
-            %{
-              "role" => role,
-              "scope" => "workflow_department",
-              "department_binding" => department
-            }
-        end
-      end
-
-    kept ++ added
-  end
-
-  defp put_finance(item, %{finance_operation: nil}, _), do: item
-
-  defp put_finance(item, v, old) do
-    effect = %{"operation" => v.finance_operation, "account_binding" => v.account_binding}
-
-    fields =
-      case v.finance_operation do
-        op when op in ~w(reserve post) ->
-          %{"amount_field" => v.amount_field}
-
-        "complete" ->
-          %{"quantity_field" => v.quantity_field, "received_field" => v.received_field}
-
-        op when op in ~w(release reverse) ->
-          %{}
-      end
-
-    # Imported effects can carry optional audit fields. Keep them while editing
-    # the same operation, and discard them when changing the operation.
-    previous = if old && old["operation"] == v.finance_operation, do: old, else: %{}
-    Map.put(item, "finance", previous |> Map.merge(effect) |> Map.merge(fields))
-  end
-
-  def positive_field_options(definition) do
-    for {ref, field} <- Enum.sort(Definition.fields(definition)),
-        field["type"] in ~w(integer money),
-        do: {field["label"] <> " · " <> ref, ref}
-  end
-
-  defp positive_guard_fields(%{"op" => "all", "args" => args} = guard, definition)
-       when map_size(guard) == 2 and is_list(args) and not is_nil(definition) do
-    refs =
-      for %{"op" => "gt", "value" => 0, "field" => ref} = rule <- args,
-          map_size(rule) == 3,
-          do: ref
-
-    if length(refs) == length(args) and positive_selection?(refs, definition), do: refs, else: []
-  end
-
-  defp positive_guard_fields(_, _), do: []
-
-  defp positive_selection?(refs, definition) do
-    fields = Definition.fields(definition)
-
-    length(refs) in 1..20 and Enum.uniq(refs) == refs and
-      Enum.all?(refs, &(get_in(fields, [&1, "type"]) in ~w(integer money)))
-  end
-
-  defp guard(%{guard_op: "positive_fields", guard_positive_fields: refs}, definition, previous) do
-    unless positive_selection?(refs, definition), do: raise(ArgumentError)
-    previous_refs = positive_guard_fields(previous, definition)
-    # Keep the order of existing checks when a browser submits a multi-select in option order.
-    ordered = Enum.filter(previous_refs, &(&1 in refs)) ++ (refs -- previous_refs)
-    %{"op" => "all", "args" => Enum.map(ordered, &%{"op" => "gt", "field" => &1, "value" => 0})}
-  end
-
-  defp guard(values, definition, _previous), do: guard(values, definition)
-
-  defp guard(%{guard_op: op}, _) when op in [nil, ""], do: nil
-
-  defp guard(%{guard_op: op} = v, _) when op in ~w(all any) do
-    case Interchange.decode(v.guard_json) do
-      {:ok, %{"op" => ^op} = g} -> g
-      _ -> raise ArgumentError
-    end
-  end
-
-  defp guard(%{guard_op: "delivery_succeeded"} = v, _),
-    do: %{"op" => "delivery_succeeded", "kind" => v.guard_kind}
-
-  defp guard(%{guard_op: "communication_succeeded"} = v, _),
-    do: %{"op" => "communication_succeeded", "communication" => v.guard_communication}
-
-  defp guard(%{guard_op: op} = v, _) when op in ~w(present attachment_ready),
-    do: %{"op" => op, "field" => v.guard_field}
-
-  defp guard(v, d) do
-    field = Definition.fields(d)[v.guard_field] || raise ArgumentError
-
-    value =
-      case Jason.decode(v.guard_value || "") do
-        {:ok, value} ->
-          value
-
-        _ ->
-          if field["type"] in ~w(short_text long_text single_choice date datetime),
-            do: v.guard_value,
-            else: raise(ArgumentError)
-      end
-
-    %{"op" => v.guard_op, "field" => v.guard_field, "value" => value}
   end
 end
