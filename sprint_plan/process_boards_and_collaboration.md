@@ -1,6 +1,6 @@
 # Per-process boards and live collaboration
 
-[Sprint index](sprint_index.md) · In progress · 21 November 2026 · 2 of 8 milestones accepted (4 and 5)
+[Sprint index](sprint_index.md) · In progress · 21 November 2026 · 3 of 8 milestones accepted (1, 4 and 5)
 
 A coordinator opens Compras, sees the purchase requests they may access, reviews one card, requests a correction with a reason, and sees the card move on both colleagues’ screens. A family correcting the request can tell what it has saved and recover from a concurrent edit. These are the two end-to-end journeys for this increment.
 
@@ -76,8 +76,10 @@ Milestones 2 and 4 are the first implementation priorities and can proceed indep
 
 ## 1. Reproduce the current journeys
 
+The [baseline and fixture inventory](../docs/evidence/process-boards/journey-baseline.md) ties each journey to a revision, role, measurement or maintained regression.
+
 - [x] Promote the three temporary review checks into focused regression cases as their fixes land. Reproduce the participant’s two failed retries followed by submission of the previous answer, a stage-12 filter that reports one matching case but displays zero, and a staff search with zero matches that tells the user to create a model.
-- [ ] Extend existing fixtures with a 15-stage workflow, a branch, a correction loop, two actions with the same destination, 32 cards in one stage, and two publications with renamed or removed stages. Include a table-only process, an operational process, separate families, two organizations, an authorized reviewer, and a read-only viewer.
+- [x] Extend existing fixtures with a 15-stage workflow, a branch, a correction loop, two actions with the same destination, 32 cards in one stage, and two publications with renamed or removed stages. Include a table-only process, an operational process, separate families, two organizations, an authorized reviewer, and a read-only viewer.
 - [x] Capture before-state evidence at 390 × 844 and 1280 × 720, in both themes, with the focused element and scroll position recorded. Use the existing 30-process fixture for mobile discovery. Its review baseline placed search at 1,101 px and the first process link at 1,409 px.
 
 **Exit evidence.** Record revision, fixture, role, steps, expected and actual result. Capture board read cost, refresh cost with two observers, and connected time to first usable card on the same fixture used for the final comparison. [Board tests](../test/instantflow_web/live/stage_board_live_test.exs) · [Participant journey](../test/instantflow_web/live/participant_live_test.exs) · [Benchmark methods](../docs/current-benchmark-report-2026-11-07.md)
