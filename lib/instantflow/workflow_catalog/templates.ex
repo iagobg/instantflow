@@ -231,6 +231,13 @@ defmodule Instantflow.WorkflowCatalog.Templates do
 
       %{
         draft: draft,
+        published_number:
+          if(draft.published_version_id,
+            do:
+              Repo.one(
+                from v in Version, where: v.id == ^draft.published_version_id, select: v.number
+              )
+          ),
         changes:
           Diff.compare(if(base, do: base.definition, else: %{}), draft.definition) ++
             Diff.compare(

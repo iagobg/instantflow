@@ -12,10 +12,14 @@ defmodule Instantflow.WorkflowCatalog.ViewContract do
         sort = v["sort"] && v["sort"]["field"]
 
         refs =
-          (v["filters"] || []) ++
-            List.wrap(v["calendar_field"]) ++
-            List.wrap(v["urgency"] && v["urgency"]["field"]) ++
-            if(sort in [nil, "id", "stage", "urgency"], do: [], else: [sort])
+          Enum.map(v["filters"] || [], &{"filters", &1}) ++
+            [
+              {"calendar_field", v["calendar_field"]},
+              {"urgency", get_in(v, ["urgency", "field"])},
+              {"sort", if(sort not in ["id", "stage", "urgency"], do: sort)}
+            ]
+
+        refs = Enum.reject(refs, fn {_option, ref} -> is_nil(ref) end)
 
         section = Enum.find(d["sections"], &(&1["key"] == v["assignment_section"]))
 
@@ -23,14 +27,14 @@ defmodule Instantflow.WorkflowCatalog.ViewContract do
           Enum.any?(v["visibility_roles"] || [], &(&1 not in roles)) ->
             ["#{path}.visibility_roles: papel desconhecido."]
 
-          Enum.any?(refs, &(not Map.has_key?(fields, &1))) ->
-            ["#{path}: referência de campo desconhecida."]
+          missing = Enum.find(refs, fn {_, ref} -> not Map.has_key?(fields, ref) end) ->
+            ["#{path}.#{elem(missing, 0)}: referência de campo desconhecida."]
 
-          Enum.any?(
-            refs,
-            &(fields[&1]["type"] in ~w(attachment directory_reference multiple_choice long_text))
-          ) ->
-            ["#{path}: filtros/ordenação exigem campos escalares suportados."]
+          unsupported =
+              Enum.find(refs, fn {_, ref} ->
+                fields[ref]["type"] in ~w(attachment directory_reference multiple_choice long_text)
+              end) ->
+            ["#{path}.#{elem(unsupported, 0)}: selecione um campo escalar compatível."]
 
           v["calendar_field"] && fields[v["calendar_field"]]["type"] not in ~w(date datetime) ->
             ["#{path}.calendar_field: selecione uma data ou instante."]

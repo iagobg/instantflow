@@ -255,6 +255,10 @@ defmodule Instantflow.WorkflowRuntime do
     unless version && Policy.create?(actor, version),
       do: Repo.rollback(:forbidden)
 
+    if Map.has_key?(command, "expected_version_id") and
+         version.id != command["expected_version_id"],
+       do: Repo.rollback(:publication_changed)
+
     Instantflow.WorkflowCatalog.Retirement.require_active!(version.id)
 
     if Instantflow.WorkflowCatalog.Workspaces.operational?(version.definition) and
@@ -540,7 +544,7 @@ defmodule Instantflow.WorkflowRuntime do
     allowed =
       case c["operation"] do
         "create" ->
-          ~w(operation key workflow_id)
+          ~w(operation key workflow_id expected_version_id)
 
         "save_section" ->
           ~w(operation key ticket_id section values expected_stage_revision expected_section_revision)
@@ -555,7 +559,7 @@ defmodule Instantflow.WorkflowRuntime do
           []
       end
 
-    required = allowed -- ["reason"]
+    required = allowed -- ["reason", "expected_version_id"]
 
     valid =
       allowed != [] and Enum.all?(Map.keys(c), &(&1 in allowed)) and
@@ -565,8 +569,8 @@ defmodule Instantflow.WorkflowRuntime do
         is_binary(c["key"]) and byte_size(c["key"]) in 1..128 and
         Enum.all?(
           Enum.filter(
-            required,
-            &(&1 in ~w(workflow_id ticket_id expected_stage_revision expected_section_revision expected_revision))
+            Map.keys(c),
+            &(&1 in ~w(workflow_id ticket_id expected_version_id expected_stage_revision expected_section_revision expected_revision))
           ),
           &(is_integer(c[&1]) and c[&1] > 0 and c[&1] < 9_223_372_036_854_775_807)
         )

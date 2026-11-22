@@ -127,6 +127,7 @@ defmodule InstantflowWeb.UserAuth do
                 {:cont, socket} ->
                   if socket.view in [
                        InstantflowWeb.ProcessesLive,
+                       InstantflowWeb.TemplateLive,
                        InstantflowWeb.FlowLive,
                        InstantflowWeb.ProcessLive,
                        InstantflowWeb.RequestsLive
@@ -168,6 +169,7 @@ defmodule InstantflowWeb.UserAuth do
 
                 {:cont, socket} ->
                   if socket.view in [
+                       InstantflowWeb.TemplateLive,
                        InstantflowWeb.RequestLive,
                        InstantflowWeb.ParticipantLive,
                        InstantflowWeb.MessagesLive,

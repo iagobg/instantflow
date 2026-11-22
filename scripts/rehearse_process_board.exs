@@ -271,6 +271,15 @@ fixture =
         visit: Instantflow.OperationsFixtures.open_visit(operation)
       }
 
+    "authoring" ->
+      %{
+        scenario: "authoring",
+        organization: f.admin.organization.slug,
+        author: f.admin.user.email,
+        reviewer: f.reviewer.user.email,
+        department: f.admin.department_id
+      }
+
     "performance" ->
       ProcessBoardRehearsal.performance(f)
 
@@ -281,7 +290,7 @@ fixture =
       ProcessBoardRehearsal.actions(f)
 
     _ ->
-      raise "Choose performance, keyboard, actions or order for FLOW_BOARD_SCENARIO"
+      raise "Choose performance, keyboard, actions, authoring or order for FLOW_BOARD_SCENARIO"
   end
 
 output = System.fetch_env!("FLOW_CAPTURE_DIR")

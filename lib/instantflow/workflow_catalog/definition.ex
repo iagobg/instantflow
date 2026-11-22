@@ -423,7 +423,28 @@ defmodule Instantflow.WorkflowCatalog.Definition do
             "Todas as etapas devem ser alcançáveis e permitir encerramento; etapas finais só podem reabrir explicitamente."
           )
     else
-      error("Defina uma única etapa inicial e pelo menos uma etapa final.")
+      # Link each flag to an existing stage editor, including the case where
+      # no stage has been selected yet.
+      stages = d["stages"]
+
+      initial_errors =
+        if length(initial) == 1 do
+          []
+        else
+          for stage <- if(initial == [], do: Enum.take(stages, 1), else: initial),
+              do: "modelo.stages.#{stage["key"]}.initial: selecione uma única etapa inicial."
+        end
+
+      terminal_errors =
+        if terminal == [] do
+          [
+            "modelo.stages.#{List.last(stages)["key"]}.terminal: selecione pelo menos uma etapa final."
+          ]
+        else
+          []
+        end
+
+      {:error, initial_errors ++ terminal_errors}
     end
   end
 

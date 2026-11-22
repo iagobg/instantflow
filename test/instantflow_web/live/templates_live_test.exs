@@ -60,8 +60,101 @@ defmodule InstantflowWeb.TemplatesLiveTest do
     {:ok, editor, _} = live(login(conn, admin), ~p"/o/horizonte/modelos/#{draft.id}")
     refute has_element?(editor, "#open-published-process")
     assert has_element?(editor, "#published-process-handoff")
+    assert has_element?(editor, "#published-reviewers", "Responsável (Colaborador)")
+    refute has_element?(editor, "#start-published-record")
+    render_click(editor, "start-published-record")
+    assert Repo.aggregate(Instantflow.WorkflowRuntime.Ticket, :count) == 0
     assert has_element?(editor, "#published-requesters", "Solicitante")
     assert version.workflow_id == draft.workflow_id
+  end
+
+  test "a publication error opens the exact transition editor without discarding another form", %{
+    conn: conn
+  } do
+    f = workflow_fixture()
+    {:ok, draft} = Templates.clone(f.admin, f.version.id)
+    invalid = put_in(draft.definition, ["transitions", Elixir.Access.at(1), "to"], "missing")
+    {:ok, _} = Templates.save(f.admin, draft.id, draft.revision, invalid, draft.bindings)
+    {:ok, editor, _} = live(login(conn, f.admin), ~p"/o/horizonte/modelos/#{draft.id}")
+    editor |> form("#template-metadata", metadata: %{name: "Nome em edição"}) |> render_change()
+    editor |> element("#publication-errors a[href='#item_to']") |> render_click()
+    assert has_element?(editor, "#item_key[value='request_correction']")
+    assert has_element?(editor, "#metadata_name[value='Nome em edição']")
+    editor |> form("#template-item-form", item: %{to: "correction"}) |> render_submit()
+    refute has_element?(editor, "#publication-errors a[href='#item_to']")
+    assert has_element?(editor, "#pending-form-metadata")
+  end
+
+  test "an eligible author opens the first case under the reviewed publication", %{conn: conn} do
+    f = workflow_fixture()
+    {:ok, draft} = Templates.clone(f.admin, f.version.id)
+    {:ok, pin} = Templates.publish(f.admin, draft.id, draft.revision)
+    conn = login(conn, f.admin)
+    {:ok, editor, _} = live(conn, ~p"/o/horizonte/modelos/#{draft.id}")
+    render_change(editor, "dirty", %{"metadata" => %{"name" => "Rascunho anterior"}})
+    refute has_element?(editor, "#pending-authoring-forms")
+    assert has_element?(editor, "#authoring-save-state", "Versão publicada")
+    assert has_element?(editor, "#published-reviewers")
+    editor |> element("#start-published-record") |> render_click()
+    ticket = Repo.one!(Instantflow.WorkflowRuntime.Ticket)
+    assert ticket.workflow_version_id == pin.id
+    assert ticket.requester_id == f.admin.user_id
+    path = ~p"/o/horizonte/processos/#{pin.workflow_id}/registros/#{ticket.id}"
+    assert_redirect(editor, path)
+    {:ok, detail, _} = live(conn, path)
+    assert has_element?(detail, "#section-heading-request")
+  end
+
+  test "an old editor cannot accidentally create a record in a newer publication", %{conn: conn} do
+    f = workflow_fixture()
+    {:ok, draft} = Templates.clone(f.admin, f.version.id)
+    {:ok, second} = Templates.publish(f.admin, draft.id, draft.revision)
+    {:ok, editor, _} = live(login(conn, f.admin), ~p"/o/horizonte/modelos/#{draft.id}")
+    assert has_element?(editor, "#start-published-record")
+    {:ok, newer} = Templates.clone(f.admin, second.id)
+    {:ok, _} = Templates.publish(f.admin, newer.id, newer.revision)
+    render_click(editor, "start-published-record")
+    assert has_element?(editor, "#flash-error")
+    refute has_element?(editor, "#start-published-record")
+    assert Repo.aggregate(Instantflow.WorkflowRuntime.Ticket, :count) == 0
+  end
+
+  test "losing a separate creator grant removes a published author's first-case action", %{
+    conn: conn
+  } do
+    admin = staff_fixture()
+    {:ok, {_, grant}} = Instantflow.Access.grant(admin, admin.id, admin.department_id, "teacher")
+    {:ok, draft} = Templates.new(admin, nil, "Despacho")
+
+    bindings = %{
+      "roles" => %{"requester" => ["teacher"], "reviewer" => ["admin"]},
+      "departments" => %{"responsible" => admin.department_id}
+    }
+
+    {:ok, saved} = Templates.save(admin, draft.id, draft.revision, draft.definition, bindings)
+    {:ok, _} = Templates.publish(admin, draft.id, saved.revision)
+    {:ok, editor, _} = live(login(conn, admin), ~p"/o/horizonte/modelos/#{draft.id}")
+    assert has_element?(editor, "#start-published-record")
+    {:ok, _} = Instantflow.Access.revoke(admin, grant.id)
+    refute has_element?(editor, "#start-published-record")
+    assert has_element?(editor, "#open-published-process")
+    render_click(editor, "start-published-record")
+    assert Repo.aggregate(Instantflow.WorkflowRuntime.Ticket, :count) == 0
+  end
+
+  test "operational publication goes through the session form", %{conn: conn} do
+    f = Instantflow.OperationsFixtures.operations_fixture()
+    version = Repo.one!(Version)
+    {:ok, draft} = Templates.clone(f.actor, version.id)
+    {:ok, pin} = Templates.publish(f.actor, draft.id, draft.revision)
+    conn = login(conn, f.actor)
+    {:ok, editor, _} = live(conn, ~p"/o/horizonte/modelos/#{draft.id}")
+    path = ~p"/o/horizonte/processos/#{pin.workflow_id}/p/overview"
+    assert has_element?(editor, "#start-published-service[href='#{path}#open-visit-form']")
+    refute has_element?(editor, "#start-published-record")
+    {:ok, workspace, _} = live(conn, path)
+    assert has_element?(workspace, "#open-visit-form")
+    assert Repo.aggregate(Instantflow.WorkflowRuntime.Ticket, :count) == 0
   end
 
   test "saving one form preserves independent pending forms and blocks publication", %{conn: conn} do
@@ -192,6 +285,10 @@ defmodule InstantflowWeb.TemplatesLiveTest do
     assert has_element?(editor, "#template-review #participant-preview-empty")
     refute has_element?(editor, "#participant-preview-form")
     assert has_element?(editor, "#authoring-navigation a[href='#template-review']")
+    assert has_element?(editor, "#publication-errors a[href='#mapping-role-requester']")
+    assert has_element?(editor, "#publication-errors a[href='#mapping-department-responsible']")
+    editor |> element("#publication-errors a[href='#mapping-role-requester']") |> render_click()
+    assert has_element?(editor, "#mapping-role-requester")
     assert has_element?(editor, "#publish-template[disabled]")
 
     editor

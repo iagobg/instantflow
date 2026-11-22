@@ -2,9 +2,9 @@ defmodule InstantflowWeb.TemplateLive do
   use InstantflowWeb, :live_view
   import InstantflowWeb.WorkflowGraphComponents
   import InstantflowWeb.AuthoringPanels, only: [workspace_panel: 1, participant_preview_panel: 1]
-  alias Instantflow.{Identity, WorkflowCatalog.Templates}
+  alias Instantflow.{Identity, WorkflowCatalog, WorkflowCatalog.Templates, WorkflowRuntime}
   alias Instantflow.WorkflowCatalog.{Authoring, Definition, Diff, Graph, Interchange, Workspaces}
-  alias InstantflowWeb.TemplatesLive
+  alias InstantflowWeb.{ProcessRoutes, PublicationDiagnostics, TemplatesLive}
 
   @labels %{
     "stages" => "Etapa",
@@ -39,6 +39,8 @@ defmodule InstantflowWeb.TemplateLive do
        assign(socket,
          page_title: "Editor de modelo",
          draft: nil,
+         first_record_key: Ecto.UUID.generate(),
+         diagnostic_focus: nil,
          unsaved: false,
          pending_forms: %{},
          conflict: nil,
@@ -98,6 +100,12 @@ defmodule InstantflowWeb.TemplateLive do
       do: {:noreply, select_item(socket, c, p, key)},
       else: {:noreply, put_flash(socket, :error, TemplatesLive.message(:not_found))}
   end
+
+  # LiveView restores phx-change forms on reconnect. The saved publication
+  # remains authoritative if its acknowledgement was lost in this browser.
+  def handle_event("dirty", _, %{assigns: %{draft: %{published_version_id: id}}} = socket)
+      when is_integer(id),
+      do: {:noreply, socket}
 
   def handle_event("dirty", params, socket) do
     pending =
@@ -518,6 +526,53 @@ defmodule InstantflowWeb.TemplateLive do
     end
   end
 
+  def handle_event("publication-error", %{"index" => index}, socket)
+      when is_binary(index) and byte_size(index) <= 6 do
+    with {i, ""} when i >= 0 <- Integer.parse(index),
+         %{} = error <- Enum.at(socket.assigns.review_errors, i) do
+      {:noreply, focus_diagnostic(socket, error)}
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("publication-error", _, socket), do: {:noreply, socket}
+
+  def handle_event("start-published-record", _, socket) do
+    a = socket.assigns
+
+    with :record <- a.first_record,
+         {:ok, %{"ticket_id" => id}} <-
+           WorkflowRuntime.command(a.current_scope, %{
+             "operation" => "create",
+             "workflow_id" => a.draft.workflow_id,
+             "expected_version_id" => a.draft.published_version_id,
+             "key" => a.first_record_key
+           }) do
+      if match?({:ok, _}, WorkflowRuntime.get(a.current_scope, id)) do
+        {:noreply,
+         push_navigate(socket,
+           to:
+             ~p"/o/#{a.current_scope.organization.slug}/processos/#{a.draft.workflow_id}/registros/#{id}"
+         )}
+      else
+        {:noreply,
+         socket
+         |> assign(:first_record_key, Ecto.UUID.generate())
+         |> put_flash(:info, "Registro iniciado e encaminhado à equipe responsável.")}
+      end
+    else
+      _ ->
+        {:noreply,
+         socket
+         |> reload()
+         |> put_flash(
+           :error,
+           "Não é possível iniciar um registro desta publicação com seu acesso atual."
+         )}
+    end
+  end
+
   def handle_event("reload", _, socket) do
     {:noreply,
      socket |> assign(pending_forms: %{}) |> reload() |> assign(conflict: nil, unsaved: false)}
@@ -633,21 +688,16 @@ defmodule InstantflowWeb.TemplateLive do
 
   defp load(socket, review) do
     d = review.draft.definition
-    published_id = review.draft.published_version_id
-
-    published_workspace? =
-      not is_nil(published_id) and
-        match?(
-          %{id: ^published_id},
-          Workspaces.get(socket.assigns.current_scope, review.draft.workflow_id)
-        )
 
     socket
+    |> publication_controls(review.draft)
     |> assign(
       draft: review.draft,
-      published_workspace?: published_workspace?,
+      published_number: review.published_number,
+      published_requesters: role_names(review.draft, d["creation"]["roles"]),
+      published_reviewers: reviewer_names(review.draft),
       preview: nil,
-      review_errors: review.errors,
+      review_errors: Enum.map(review.errors, &PublicationDiagnostics.for_error(&1, d)),
       publication_confirmation: false,
       review_warnings: review.warnings,
       unsaved: false,
@@ -875,21 +925,123 @@ defmodule InstantflowWeb.TemplateLive do
     )
   end
 
-  defp review_error_anchor(error) do
-    cond do
-      String.starts_with?(error, "mapeamentos") ->
-        "#authoring-people"
+  def handle_info(event, socket) when event in [:workspaces_changed, :permissions_changed] do
+    case socket.assigns.draft do
+      %{published_version_id: id} = draft when is_integer(id) ->
+        {:noreply, publication_controls(socket, draft)}
 
-      String.contains?(error, "interface") ->
-        "#workspace-configuration"
-
-      String.starts_with?(error, ["name", "description", "template_version"]) ->
-        "#authoring-overview"
-
-      true ->
-        "#authoring-items"
+      _ ->
+        {:noreply, socket}
     end
   end
+
+  defp publication_controls(socket, draft) do
+    scope = socket.assigns.current_scope
+    published_id = draft.published_version_id
+
+    workspace? =
+      not is_nil(published_id) and
+        match?(%{id: ^published_id}, Workspaces.get(scope, draft.workflow_id))
+
+    assign(socket,
+      published_workspace?: workspace?,
+      first_record: first_record(scope, draft, workspace?)
+    )
+  end
+
+  defp first_record(_scope, _draft, false), do: nil
+
+  defp first_record(scope, draft, true) do
+    if WorkflowCatalog.creatable?(scope, draft.workflow_id) do
+      if Workspaces.operational?(draft.definition) do
+        page =
+          Enum.find(
+            Workspaces.pages(draft.definition),
+            &("resources" in &1["blocks"] && !Map.has_key?(&1, "participant"))
+          )
+
+        if page && Workspaces.allowed?(scope, draft, "view") &&
+             Workspaces.allowed?(scope, draft, "operate"),
+           do:
+             {:service,
+              ProcessRoutes.page_path(scope, draft.workflow_id, page["key"], nil) <>
+                "#open-visit-form"}
+      else
+        :record
+      end
+    end
+  end
+
+  defp reviewer_names(draft) do
+    roles =
+      for edge <- draft.definition["transitions"],
+          actor <- edge["actors"],
+          actor["scope"] != "requester",
+          do: actor["role"]
+
+    role_names(draft, roles)
+  end
+
+  defp role_names(draft, keys) do
+    for role <- draft.definition["role_requirements"], role["key"] in keys do
+      profiles = get_in(draft.bindings, ["roles", role["key"]]) || []
+
+      if profiles == [],
+        do: role["label"],
+        else:
+          role["label"] <>
+            " (" <> Enum.map_join(profiles, ", ", &TemplatesLive.role_label/1) <> ")"
+    end
+  end
+
+  defp focus_diagnostic(socket, %{selection: {:item, c, p, key}} = error) do
+    a = socket.assigns
+
+    if Map.has_key?(a.pending_forms, "item") &&
+         {a.collection, a.parent || "", a.original} != {c, p || "", key} do
+      put_flash(
+        socket,
+        :error,
+        "Salve ou descarte a edição do item atual antes de corrigir outro."
+      )
+    else
+      socket =
+        if Map.has_key?(a.pending_forms, "item"), do: socket, else: select_item(socket, c, p, key)
+
+      focus_control(socket, error.id)
+    end
+  end
+
+  defp focus_diagnostic(socket, %{selection: {:page, key}} = error) do
+    current = socket.assigns.interface_page_form[:key].value
+
+    cond do
+      current == key ->
+        focus_control(socket, error.id)
+
+      Map.has_key?(socket.assigns.pending_forms, "interface_page") ->
+        put_flash(
+          socket,
+          :error,
+          "Salve ou descarte a edição da página atual antes de corrigir outra."
+        )
+
+      true ->
+        socket |> assign(:selected_page_key, key) |> load_review() |> focus_control(error.id)
+    end
+  end
+
+  defp focus_diagnostic(socket, error), do: focus_control(socket, error.id)
+
+  defp focus_control(socket, id) do
+    assign(socket, :diagnostic_focus, %{id: id, sequence: System.unique_integer([:positive])})
+  end
+
+  defp focus_command("advanced_json") do
+    JS.set_attribute({"open", ""}, to: "#advanced-template") |> JS.focus(to: "#advanced_json")
+  end
+
+  defp focus_command(id), do: JS.focus(to: "#" <> id)
 
   defp form_anchor("metadata"), do: "#authoring-overview"
   defp form_anchor("mapping"), do: "#authoring-people"
@@ -1709,8 +1861,13 @@ defmodule InstantflowWeb.TemplateLive do
             role="status"
           >
             <p :if={@review_errors != []}>Corrija os pontos abaixo antes de publicar:</p>
-            <p :for={error <- @review_errors}>
-              <.link href={review_error_anchor(error)}>{error}</.link>
+            <span
+              :if={@diagnostic_focus}
+              id={"publication-focus-#{@diagnostic_focus.sequence}"}
+              phx-mounted={focus_command(@diagnostic_focus.id)}
+            ></span>
+            <p :for={{error, index} <- Enum.with_index(@review_errors)}>
+              <.link href={"#" <> error.id} phx-click="publication-error" phx-value-index={index}>{error.message}</.link>
             </p>
           </div>
           <.participant_preview_panel
@@ -1755,7 +1912,8 @@ defmodule InstantflowWeb.TemplateLive do
           <p id="publication-availability" role="status">
             <%= cond do %>
               <% @draft.published_version_id != nil -> %>
-                Esta versão já está publicada. Clone-a na lista de modelos para continuar editando.
+                <strong id="published-version" data-version-id={@draft.published_version_id}>Versão {@published_number} publicada.</strong>
+                Clone-a na lista de modelos para continuar editando.
               <% @conflict != nil -> %>
                 Resolva o conflito de revisão antes de publicar.
               <% @unsaved -> %>
@@ -1778,15 +1936,25 @@ defmodule InstantflowWeb.TemplateLive do
           >
             A equipe com acesso pode abrir o processo em Processos.
           </p>
+          <button
+            :if={@first_record == :record}
+            type="button"
+            id="start-published-record"
+            class="btn"
+            phx-click="start-published-record"
+            phx-disable-with="Iniciando…"
+          >Iniciar registro</button>
+          <.link
+            :if={match?({:service, _}, @first_record)}
+            id="start-published-service"
+            class="btn"
+            navigate={elem(@first_record, 1)}
+          >Preparar atendimento</.link>
           <p :if={@draft.published_version_id} id="published-requesters">
-            Papéis configurados para iniciar registros: {Enum.map_join(
-              Enum.filter(
-                @draft.definition["role_requirements"],
-                &(&1["key"] in @draft.definition["creation"]["roles"])
-              ),
-              ", ",
-              & &1["label"]
-            )}.
+            Quem pode iniciar registros · {Enum.join(@published_requesters, ", ")}.
+          </p>
+          <p :if={@draft.published_version_id && @published_reviewers != []} id="published-reviewers">
+            Encaminhe a análise a {Enum.join(@published_reviewers, ", ")}. A etapa e a atribuição do registro determinam quem pode agir.
           </p>
           <button
             id="publish-template"
@@ -1832,7 +2000,7 @@ defmodule InstantflowWeb.TemplateLive do
             download="modelo-rascunho.json"
           >Baixar rascunho revisado</a>
         </section>
-        <details class="card template-section">
+        <details id="advanced-template" class="card template-section">
           <summary>Definição completa (JSON declarativo)</summary><p>
             Todos os recursos do modelo podem ser revisados aqui. Código executável e propriedades desconhecidas são rejeitados.
           </p><.form

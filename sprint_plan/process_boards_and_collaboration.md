@@ -1,6 +1,6 @@
 # Per-process boards and live collaboration
 
-[Sprint index](sprint_index.md) · In progress · 21 November 2026 · 4 of 8 milestones accepted (1, 2, 4 and 5)
+[Sprint index](sprint_index.md) · In progress · 21 November 2026 · 5 of 8 milestones accepted (1, 2, 4, 5 and 6)
 
 A coordinator opens Compras, sees the purchase requests they may access, reviews one card, requests a correction with a reason, and sees the card move on both colleagues’ screens. A family correcting the request can tell what it has saved and recover from a concurrent edit. These are the two end-to-end journeys for this increment.
 
@@ -121,10 +121,12 @@ Two independent guardian accounts editing the same released field saw an anonymo
 ## 6. Improve navigation, authoring, and first use
 
 - [x] Keep the organization and page purpose visible in a compact mobile header. Move long shortcut lists into a keyboard-operable menu. Give staff a direct path to authorized work, participants to “Minhas participações”, and authors to setup. Distinguish no search matches (“Limpar busca”), no assigned work, and an organization awaiting setup.
-- [ ] Let authors name a process first. Suggest a valid stable technical key, handle collisions, and retain an explicit override before creation. Link publication errors to the affected control. After publication offer “Abrir processo publicado” and, where authorized, a first-ticket action. Make the reviewer handoff clear even when the author cannot create or approve a ticket.
-- [ ] Give blocked actions a specific remedy when the viewer can see the missing field, document, or prerequisite. Use a neutral explanation for restricted conditions. Share PT-BR document, message, boolean, and date formatting across staff and family surfaces. Explain who acts after a file goes into quarantine.
+- [x] Let authors name a process first. Suggest a valid stable technical key, handle collisions, and retain an explicit override before creation. Link publication errors to the affected control. After publication offer “Abrir processo publicado” and, where authorized, a first-ticket action. Make the reviewer handoff clear even when the author cannot create or approve a ticket.
+- [x] Give blocked actions a specific remedy when the viewer can see the missing field, document, or prerequisite. Use a neutral explanation for restricted conditions. Share PT-BR document, message, boolean, and date formatting across staff and family surfaces. Explain who acts after a file goes into quarantine.
 
 **Exit evidence.** At the mobile baseline size with 30 processes, the organization, page purpose, and primary action or search fit in the first viewport. An author corrects a publication error and hands off a first ticket. A family can identify its document state and next step. [Home](../lib/instantflow_web/live/home_live.ex) · [Process discovery](../lib/instantflow_web/live/processes_live.ex) · [Model editor](../lib/instantflow_web/live/template_live.ex) · [Action errors](../lib/instantflow_web/runtime_errors.ex)
+
+At 390 × 844, a keyboard user followed a publication error to its control and corrected the role binding. The browser lost the publication acknowledgement, rejoined and found the same immutable version. The author opened its first ticket and an independent reviewer completed it. The authoring regression run passed 56 tests. Separate staff and family regressions checked visible remedies and restricted prerequisites. [Publication rehearsal](../test/browser/authoring_publication.cjs) · [Authoring regressions](../test/instantflow_web/live/templates_live_test.exs)
 
 ## 7. Verify and release in increments
 
