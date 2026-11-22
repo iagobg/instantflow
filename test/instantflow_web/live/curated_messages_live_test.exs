@@ -26,7 +26,7 @@ defmodule InstantflowWeb.CuratedMessagesLiveTest do
     |> render_submit()
 
     refute has_element?(staff, "#resolve-#{id}")
-    assert has_element?(staff, "#communication-controls", "succeeded")
+    assert has_element?(staff, "#communication-controls", "Concluída")
     assert {:ok, _} = Instantflow.WorkflowFixtures.transition(f.admin, f.id, "complete")
   end
 
@@ -88,11 +88,11 @@ defmodule InstantflowWeb.CuratedMessagesLiveTest do
         ~p"/o/horizonte/processos/#{f.version.workflow_id}/comunicacoes"
       )
 
-    assert has_element?(inbox, "#messages-#{released["message_id"]} p", "failed")
+    assert has_element?(inbox, "#messages-#{released["message_id"]} p", "Falhou")
     {:ok, _} = Delivery.retry(f.admin, released["message_id"])
     Delivery.drain()
     Delivery.drain()
-    assert has_element?(inbox, "#messages-#{released["message_id"]} p", "succeeded")
+    assert has_element?(inbox, "#messages-#{released["message_id"]} p", "Concluída")
     assert has_element?(inbox, "#curated-inbox article dd", "RELEASED-ORIGINAL")
     assert {:ok, after_retry} = Instantflow.WorkflowRuntime.get(f.admin, f.id)
     assert after_retry.ticket.revision == data.ticket.revision
