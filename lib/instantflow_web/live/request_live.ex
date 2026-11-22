@@ -5,7 +5,7 @@ defmodule InstantflowWeb.RequestLive do
   alias Instantflow.WorkflowRuntime.RecordProjection
   import InstantflowWeb.FieldInput, only: [field_input: 1]
   alias Instantflow.Presentation
-  alias InstantflowWeb.RuntimeErrors
+  alias InstantflowWeb.{DetailReceipt, RuntimeErrors}
 
   def mount(%{"id" => raw_id} = params, session, socket) do
     id =
@@ -64,6 +64,7 @@ defmodule InstantflowWeb.RequestLive do
                page_title: "Solicitação ##{id}",
                record_navigation: InstantflowWeb.RecordNavigation.context(params["context"]),
                editors: %{},
+               recovered_saves: %{},
                dirty: false,
                stale: false,
                active_section: nil,
@@ -88,6 +89,19 @@ defmodule InstantflowWeb.RequestLive do
       _ ->
         unavailable(socket)
     end
+  end
+
+  def handle_event("detail-receipts", %{"tokens" => tokens}, socket) do
+    confirmed =
+      DetailReceipt.confirmed(
+        socket.assigns.current_scope,
+        socket.assigns.data.ticket.id,
+        :staff,
+        tokens
+      )
+
+    {:noreply, socket} = refresh(socket)
+    {:reply, %{confirmed: confirmed}, socket}
   end
 
   def handle_event("draft", %{"section" => values, "key" => key}, socket) do
@@ -122,7 +136,7 @@ defmodule InstantflowWeb.RequestLive do
 
   def handle_event(
         "recover_draft",
-        %{"section" => values, "key" => key, "observed" => observed},
+        %{"section" => values, "key" => key, "observed" => observed} = params,
         socket
       ) do
     data = socket.assigns.data
@@ -133,33 +147,75 @@ defmodule InstantflowWeb.RequestLive do
          {stage_revision, ""} <- Integer.parse(observed["stage_revision"] || ""),
          command_key when is_binary(command_key) and byte_size(command_key) in 1..128 <-
            observed["key"] do
-      editor = %{
-        socket.assigns.editors[key]
-        | values: values,
-          revision: revision,
-          stage_revision: stage_revision,
-          key: command_key,
-          dirty: true
-      }
+      definition = Enum.find(data.section_definitions, &(&1["key"] == key))
+      section = Enum.find(data.sections, &(&1.key == key))
+      recovered = baseline(definition, values)
 
-      refresh(put_editor(socket, key, editor))
+      matches_saved? = recovered == baseline(definition, section.values)
+
+      clean? =
+        matches_saved? ||
+          (params["pending"] != "true" && recovered == params["baseline"])
+
+      if clean? do
+        recovered_saves =
+          if matches_saved? && revision < section.revision do
+            # Only an explicit retry of a previously committed submission is redundant.
+            # Ordinary unchanged forms must still validate live directory references.
+            Map.put(
+              socket.assigns.recovered_saves,
+              key,
+              {section.revision, data.ticket.stage_revision, recovered, command_key}
+            )
+          else
+            Map.delete(socket.assigns.recovered_saves, key)
+          end
+
+        refresh(
+          assign(socket,
+            editors: Map.delete(socket.assigns.editors, key),
+            recovered_saves: recovered_saves
+          )
+        )
+      else
+        editor = %{
+          socket.assigns.editors[key]
+          | values: preserve_attachments(definition, %{values: section.values}, values),
+            revision: revision,
+            stage_revision: stage_revision,
+            key: command_key,
+            dirty: true
+        }
+
+        refresh(put_editor(socket, key, editor))
+      end
     else
       _ -> refresh(socket)
     end
   end
 
-  def handle_event("save", %{"section" => values, "key" => key}, socket) do
+  def handle_event("save", %{"section" => values, "key" => key} = params, socket) do
+    socket = DetailReceipt.settled(socket, params)
     data = socket.assigns.data
     values = form_values(values)
 
     if key in data.editable do
       definition = Enum.find(data.section_definitions, &(&1["key"] == key))
       values = preserve_attachments(definition, socket.assigns.editors[key], values)
-      editor = Editor.draft(socket.assigns.editors[key], values)
+      previous = socket.assigns.editors[key]
+      editor = Editor.draft(previous, values)
 
       command = %{
         "operation" => "save_section",
-        "key" => editor.key,
+        "key" =>
+          DetailReceipt.command_key(
+            params,
+            socket.assigns.current_scope,
+            data.ticket.id,
+            :staff,
+            {:save, key},
+            editor.key
+          ),
         "ticket_id" => data.ticket.id,
         "section" => key,
         "values" => cast_values(definition, values),
@@ -167,9 +223,25 @@ defmodule InstantflowWeb.RequestLive do
         "expected_section_revision" => editor.revision
       }
 
-      socket = put_editor(socket, key, editor)
+      {recovered, rest} = Map.pop(socket.assigns.recovered_saves, key)
+      socket = socket |> assign(:recovered_saves, rest) |> put_editor(key, editor)
 
-      case WorkflowRuntime.command(socket.assigns.current_scope, command) do
+      result =
+        if not previous.dirty &&
+             confirmed_retry?(socket, recovered, key, previous, definition, values) do
+          :unchanged
+        else
+          WorkflowRuntime.command(socket.assigns.current_scope, command)
+        end
+
+      case result do
+        :unchanged ->
+          refresh(
+            socket
+            |> assign(:editors, Map.delete(socket.assigns.editors, key))
+            |> put_flash(:info, "O formulário já está atualizado.")
+          )
+
         {:ok, result} ->
           # A save acknowledges only this section. Other authorized drafts survive.
           socket =
@@ -254,7 +326,8 @@ defmodule InstantflowWeb.RequestLive do
      )}
   end
 
-  def handle_event("transition", %{"transition" => edge, "action" => params}, socket) do
+  def handle_event("transition", %{"transition" => edge, "action" => params} = submitted, socket) do
+    socket = DetailReceipt.settled(socket, submitted)
     data = socket.assigns.data
 
     if socket.assigns.dirty or socket.assigns.stale do
@@ -262,7 +335,15 @@ defmodule InstantflowWeb.RequestLive do
     else
       command = %{
         "operation" => "transition",
-        "key" => socket.assigns.action_key,
+        "key" =>
+          DetailReceipt.command_key(
+            submitted,
+            socket.assigns.current_scope,
+            data.ticket.id,
+            :staff,
+            :transition,
+            socket.assigns.action_key
+          ),
         "ticket_id" => data.ticket.id,
         "transition" => edge,
         "reason" => params["reason"],
@@ -852,6 +933,38 @@ defmodule InstantflowWeb.RequestLive do
     |> stream_insert(:sections, Enum.find(socket.assigns.data.sections, &(&1.key == key)))
   end
 
+  defp confirmed_retry?(
+         socket,
+         {revision, stage_revision, digest, command_key},
+         section,
+         editor,
+         definition,
+         values
+       )
+       when editor.revision == revision and editor.stage_revision == stage_revision do
+    scope = socket.assigns.current_scope
+    id = socket.assigns.data.ticket.id
+
+    if baseline(definition, values) == digest do
+      token = DetailReceipt.reference(scope, id, :staff, {:save, section}, command_key)
+      DetailReceipt.confirmed(scope, id, :staff, [token]) == [token]
+    else
+      false
+    end
+  end
+
+  defp confirmed_retry?(_, _, _, _, _, _), do: false
+
+  defp baseline(definition, values) do
+    normalized =
+      for field <- definition["fields"], field["type"] != "attachment" do
+        value = InstantflowWeb.FieldValues.cast(field["type"], values[field["key"]])
+        {field["key"], if(value in [nil, "", []], do: nil, else: value)}
+      end
+
+    :crypto.hash(:sha256, :erlang.term_to_binary(normalized)) |> Base.url_encode64(padding: false)
+  end
+
   defp preserve_attachments(definition, editor, values) do
     Enum.reduce(definition["fields"], values, fn field, acc ->
       if field["type"] == "attachment",
@@ -1020,6 +1133,14 @@ defmodule InstantflowWeb.RequestLive do
       <div :if={@stale} id="stale-warning" class="flash error" role="alert">
         Esta solicitação foi atualizada. Seu rascunho foi preservado.
       </div>
+      <p
+        id="detail-receipt-status"
+        role="status"
+        phx-hook="DetailReceipt"
+        phx-update="ignore"
+        data-receipt-scope={DetailReceipt.scope_key(@current_scope, @data.ticket.id, :staff)}
+      >
+      </p>
       <div id="request-connection" phx-hook="Collaboration" phx-update="ignore"></div>
       <p :if={@data.archived?} id="archived-record" class="notice" role="status">
         Versão histórica arquivada. Os dados e o histórico foram preservados; esta versão não aceita novas alterações.
@@ -1153,6 +1274,21 @@ defmodule InstantflowWeb.RequestLive do
                 value={@editors[section.key].stage_revision}
               />
               <input type="hidden" name="observed[key]" value={@editors[section.key].key} />
+              <input
+                type="hidden"
+                name="detail_receipt"
+                value={
+                  DetailReceipt.reference(
+                    @current_scope,
+                    @data.ticket.id,
+                    :staff,
+                    {:save, section.key},
+                    @editors[section.key].key
+                  )
+                }
+              />
+              <input type="hidden" name="baseline" value={baseline(definition, section.values)} />
+              <input type="hidden" name="pending" value={to_string(@editors[section.key].dirty)} />
               <%!-- Establish the dirty draft immediately before debouncing later text edits. --%>
               <.field_input
                 :for={field <- definition["fields"]}
@@ -1495,6 +1631,19 @@ defmodule InstantflowWeb.RequestLive do
             </p><p>
               Salve o formulário antes de avançar. Cada ação respeita as permissões e condições do fluxo.
             </p><.form for={@reason} id="transition-form" phx-change="reason" phx-submit="transition">
+              <input
+                type="hidden"
+                name="detail_receipt"
+                value={
+                  DetailReceipt.reference(
+                    @current_scope,
+                    @data.ticket.id,
+                    :staff,
+                    :transition,
+                    @action_key
+                  )
+                }
+              />
               <.input
                 field={@reason[:reason]}
                 label="Motivo (obrigatório para correção, rejeição e cancelamento)"

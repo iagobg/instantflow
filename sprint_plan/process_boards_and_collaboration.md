@@ -1,6 +1,6 @@
 # Per-process boards and live collaboration
 
-[Sprint index](sprint_index.md) · In progress · 21 November 2026 · 5 of 8 milestones accepted (1, 2, 4, 5 and 6)
+[Sprint index](sprint_index.md) · In progress · 21 November 2026 · 6 of 8 milestones accepted (1–6)
 
 A coordinator opens Compras, sees the purchase requests they may access, reviews one card, requests a correction with a reason, and sees the card move on both colleagues’ screens. A family correcting the request can tell what it has saved and recover from a concurrent edit. These are the two end-to-end journeys for this increment.
 
@@ -97,9 +97,11 @@ Two independent guardian accounts editing the same released field saw an anonymo
 ## 3. Expose connection state and protect pending actions
 
 - [x] Give live pages a shared, accessible connection indicator. Use a small purple “Ao vivo” in the header, a static red viewport outline and persistent “Sem conexão” during loss, and a neutral outline with “Conferindo alterações…” during reconciliation. Pair color with text and an icon. Preserve keyboard focus styling and announce state changes once.
-- [ ] Drive the indicator from LiveView connection events and acknowledged liveness. A quiet board remains healthy. Re-enable actions after the authorized refresh completes. Apply the same rule to staff, participants, board decisions, authoring, and order entry. Show saved status only on acknowledgement. On an uncertain result, reconcile the original command receipt before inviting a retry.
+- [x] Drive the indicator from LiveView connection events and acknowledged liveness. A quiet board remains healthy. Re-enable actions after the authorized refresh completes. Apply the same rule to staff, participants, board decisions, authoring, and order entry. Show saved status only on acknowledgement. On an uncertain result, reconcile the original command receipt before inviting a retry.
 
 **Exit evidence.** Disconnect while typing, during approval, and immediately after a server commit. The tab preserves eligible input, reports uncertainty, and never submits a mutation on reconnect. Duplicate clicks and a lost acknowledgement produce one business effect. A permission change during the outage removes the affected controls before writes resume. [Connection hook](../assets/js/collaboration.js) · [Shared layout](../lib/instantflow_web/components/layouts.ex) · [Reconnect regressions](../test/instantflow_web/live/collaboration_live_test.exs)
+
+Chromium withheld the real server reply for five detail submissions. Rejoining confirmed one family field save, one staff section save, one family submission and one staff correction. A correction submitted without its required reason remained unconfirmed and the ticket stayed in its stage. Each interaction sent one command. The focused suite passed 21 tests, including revoked directory references and receipt access after the participant relationship ended. The board, authoring and order rehearsals also interrupted a committed response on their respective surfaces. [Detail browser rehearsal](../test/browser/detail_receipts.cjs) · [Receipt access regressions](../test/instantflow_web/live/detail_receipt_live_test.exs)
 
 ## 4. Make every authorized ticket findable on its process board
 

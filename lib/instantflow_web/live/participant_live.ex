@@ -6,6 +6,7 @@ defmodule InstantflowWeb.ParticipantLive do
   alias Instantflow.{Delivery, Presentation, WorkflowRuntime}
   alias InstantflowWeb.{FieldValues, ParticipantBoardReview, ParticipantEditing}
 
+  alias InstantflowWeb.DetailReceipt
 
   def mount(params, _, socket) do
     if connected?(socket) do
@@ -158,6 +159,23 @@ defmodule InstantflowWeb.ParticipantLive do
       do:
         InstantflowWeb.BoardRelease.handle(ParticipantBoardReview, event, params, socket, &load/1)
 
+  def handle_event(
+        "detail-receipts",
+        %{"tokens" => tokens},
+        %{assigns: %{record_id: id}} = socket
+      )
+      when is_integer(id) do
+    confirmed =
+      DetailReceipt.confirmed(
+        socket.assigns.current_scope,
+        id,
+        receipt_surface(socket.assigns),
+        tokens
+      )
+
+    {:reply, %{confirmed: confirmed}, load(socket)}
+  end
+
   def handle_event("page", %{"page" => page}, socket),
     do: {:noreply, patch_board(socket, Map.put(socket.assigns.filters, "page", page))}
 
@@ -240,6 +258,8 @@ defmodule InstantflowWeb.ParticipantLive do
   end
 
   def handle_event("save", %{"ref" => ref, "field" => %{"value" => value}} = params, socket) do
+    socket = DetailReceipt.settled(socket, params)
+
     if field = editable_field(socket, ref) do
       observed = socket.assigns.drafts[ref] || observed_revisions(params, field, socket)
       socket = put_draft(socket, field, observed, to_form(params["field"], as: :field))
@@ -253,7 +273,14 @@ defmodule InstantflowWeb.ParticipantLive do
           field.section,
           %{field.key => FieldValues.cast(field.type, value)},
           observed,
-          observed.command_key
+          DetailReceipt.command_key(
+            params,
+            socket.assigns.current_scope,
+            socket.assigns.record_id,
+            receipt_surface(socket.assigns),
+            {:save, ref},
+            observed.command_key
+          )
         )
 
       case result do
@@ -275,15 +302,18 @@ defmodule InstantflowWeb.ParticipantLive do
     end
   end
 
-  def handle_event("transition", _, %{assigns: %{drafts: drafts}} = socket)
+  def handle_event("transition", submitted, %{assigns: %{drafts: drafts}} = socket)
       when map_size(drafts) > 0 do
     {:noreply,
      socket
      |> load()
+     |> DetailReceipt.settled(submitted)
      |> put_flash(:error, "Salve ou descarte os campos pendentes antes de avançar.")}
   end
 
-  def handle_event("transition", %{"action" => params}, socket) do
+  def handle_event("transition", %{"action" => params} = submitted, socket) do
+    socket = DetailReceipt.settled(socket, submitted)
+
     result =
       ParticipantPages.transition(
         socket.assigns.current_scope,
@@ -293,7 +323,14 @@ defmodule InstantflowWeb.ParticipantLive do
         params["edge"],
         number(params["revision"]),
         params["reason"],
-        socket.assigns.command_key
+        DetailReceipt.command_key(
+          submitted,
+          socket.assigns.current_scope,
+          socket.assigns.record_id,
+          receipt_surface(socket.assigns),
+          :transition,
+          socket.assigns.command_key
+        )
       )
 
     case result do
@@ -355,6 +392,8 @@ defmodule InstantflowWeb.ParticipantLive do
       command_key: field_command_key(socket.assigns.command_key, field.ref)
     }
   end
+
+  defp receipt_surface(assigns), do: {:participant, assigns.workflow_id, assigns.page_key}
 
   defp field_command_key(seed, ref),
     do: :crypto.hash(:sha256, [seed, ref]) |> Base.url_encode64(padding: false)
@@ -629,6 +668,17 @@ defmodule InstantflowWeb.ParticipantLive do
         id="participant-processes"
         navigate={~p"/o/#{@current_scope.organization.slug}/processos"}
       >Processos</.link>
+      <p
+        :if={@record_id && @data}
+        id="detail-receipt-status"
+        role="status"
+        phx-hook="DetailReceipt"
+        phx-update="ignore"
+        data-receipt-scope={
+          DetailReceipt.scope_key(@current_scope, @record_id, {:participant, @workflow_id, @page_key})
+        }
+      >
+      </p>
       <div id="participant-connection" phx-hook="Collaboration" phx-update="ignore"></div>
       <%= if is_nil(@record_id) do %>
         <nav :if={Instantflow.BoardRollout.reading?()} aria-label="Visualização dos meus registros">
@@ -773,6 +823,22 @@ defmodule InstantflowWeb.ParticipantLive do
                   <input type="hidden" name="ref" value={field.ref} />
                   <input
                     type="hidden"
+                    name="detail_receipt"
+                    value={
+                      DetailReceipt.reference(
+                        @current_scope,
+                        @record_id,
+                        {:participant, @workflow_id, @page_key},
+                        {:save, field.ref},
+                        if(draft,
+                          do: draft.command_key,
+                          else: field_command_key(@command_key, field.ref)
+                        )
+                      )
+                    }
+                  />
+                  <input
+                    type="hidden"
                     name="observed[section_revision]"
                     value={if draft, do: draft.section_revision, else: field.revision}
                   />
@@ -915,6 +981,19 @@ defmodule InstantflowWeb.ParticipantLive do
                 phx-submit="transition"
               >
                 <input type="hidden" name="action[edge]" value={action.id} />
+                <input
+                  type="hidden"
+                  name="detail_receipt"
+                  value={
+                    DetailReceipt.reference(
+                      @current_scope,
+                      @record_id,
+                      {:participant, @workflow_id, @page_key},
+                      :transition,
+                      @command_key
+                    )
+                  }
+                />
                 <input type="hidden" name="action[revision]" value={@data.revision} />
                 <.input
                   :if={action.reason?}
