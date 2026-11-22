@@ -72,31 +72,18 @@ On desktop, dragging a card to a highlighted stage opens the same review. If two
 
 If a colleague changes the ticket during review, inspect the current data before deciding again. A correction records the reason in the ticket history and a resubmission follows the return stage defined for that ticket. If the connection drops during confirmation, reconnect on the same board to check the original command receipt. The browser stores only the ticket number and command reference for that check.
 
-## Roteiro curto em PT-BR
+## Short stage-board walkthrough
 
-Use [a preparação isolada](school-demo.md). O processo continua em
-[localhost:4001](http://localhost:4001/o/horizonte/processos/1) neste ambiente local;
-IDs de outras instalações devem ser obtidos pela navegação normal.
+Follow the [isolated setup instructions](school-demo.md). The recorded environment served the process at [localhost:4001](http://localhost:4001/o/horizonte/processos/1). On another installation, find its process ID through normal navigation.
 
-1. Entre como admin@escola.example e abra o processo de requisições.
-2. Abra **Quadro de Acompanhamento**, selecione a etapa em **Ir para etapa** e clique em **Exibir**.
-3. Confira a versão e os totais por coluna. Quando houver mais de uma publicação disponível, use **Publicação do quadro** e clique em **Exibir**. Use **Localizar registro em todas as publicações** para encontrar um caso antigo. Em **Ver caminhos**, confira a etapa no fluxo publicado e retorne ao quadro.
-4. Se uma etapa tiver mais de dez casos, use Anterior/Próxima dentro dela. Se o
-   processo tiver mais de dez etapas, use a paginação de etapas. Esses controles
-   substituem somente a página de casos/etapas consultada; não movem casos.
-5. Abra um caso com Ctrl+clique para manter o quadro conectado na aba original.
-   Na instalação limpa, Tintas começa em Aprovação financeira; no estado atual
-   após os ensaios, Livros ocupa essa etapa. Execute uma ação que o caso oferece
-   e volte à aba do quadro para observar coluna e contagens atualizadas.
-6. No caso, escolha **Ver fluxo desta versão**. A etapa e versão devem corresponder
-   ao caso/coluna; um rascunho do editor não altera essa publicação.
-7. Em outra sessão ou após sair da conta, entre como docente@escola.example.
-   O quadro mostra somente Cadernos e suas contagens autorizadas. As outras
-   etapas continuam presentes, com zero casos acessíveis. Essa conta não aprova
-   propostas nem reserva orçamento.
-8. Retorne ao apresentador. Para comparar publicações, escolha uma versão
-   autorizada no seletor e clique em **Exibir**. A demo local possui apenas v1;
-   os testes de versões incompatíveis/históricas são descritos abaixo.
+1. Sign in as `admin@escola.example` and open the requisitions process.
+2. Open **Quadro de Acompanhamento**, select a stage under **Ir para etapa**, and choose **Exibir**.
+3. Check the version and column totals. When multiple publications are available, use **Publicação do quadro** and choose **Exibir**. Use **Localizar registro em todas as publicações** to find an older case. Open **Ver caminhos** to inspect the stage in its published flow, then return to the board.
+4. For a stage with more than ten cases, use **Anterior** or **Próxima** within that column. For a process with more than ten stages, use stage pagination. These controls change which cases or stages you see. Tickets stay in their current stages.
+5. Ctrl+click a case to keep the board connected in the original tab. On a clean installation, **Tintas** starts in **Aprovação financeira**. After the recorded rehearsals, **Livros** occupied that stage. Perform an action offered on the case, then return to the board tab to see its updated column and counts.
+6. On the case, select **Ver fluxo desta versão**. Check that its stage and version match the case and its column. The published version is independent of any editor draft.
+7. In a separate session, or after signing out, sign in as `docente@escola.example`. The board shows only **Cadernos** and the counts this account may see. Other stages remain visible with zero accessible cases. The teacher cannot approve proposals or reserve funds.
+8. Return to the presenter’s account. To compare publications, choose an authorized version and select **Exibir**. This local demo contained only v1. Tests for incompatible and historical versions are described below.
 
 ## Actual browser evidence — 2026-10-23
 

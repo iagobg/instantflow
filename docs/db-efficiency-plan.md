@@ -27,7 +27,7 @@ The governing contracts are [product scope](../design/01-product.md), [architect
 
 Counts include BEGIN/COMMIT and role/tenant setup. Local LiveView probes use the SQL sandbox; asynchronous presence can move a few statements between event windows. Hosted reads use the actual runtime role but exclude browser/network latency. No other application SQL was captured during the hosted idle window. These diagnostics establish costs and growth patterns, not maximum user capacity.
 
-The hosted instance currently contains one organization, 15 memberships, 15 tickets, 48 events, no private documents, and no pending outbox messages. Its limits remain two application CPUs, one PostgreSQL CPU, and a pool of ten connections. `pg_stat_statements` is absent. The [earlier nine-run browser campaign](benchmarks/school-shared-host-2026-10-27/report.pt-BR.md) used a different, frozen 12-ticket baseline and sampled PostgreSQL near its CPU quota under load. Repeat that controlled workload with database instrumentation before attributing the loaded bottleneck to a particular query or lock.
+The hosted instance currently contains one organization, 15 memberships, 15 tickets, 48 events, no private documents, and no pending outbox messages. Its limits remain two application CPUs, one PostgreSQL CPU, and a pool of ten connections. `pg_stat_statements` is absent. The [earlier nine-run browser campaign](benchmarks/school-shared-host-2026-10-27/report.md) used a different, frozen 12-ticket baseline and sampled PostgreSQL near its CPU quota under load. Repeat that controlled workload with database instrumentation before attributing the loaded bottleneck to a particular query or lock.
 
 ## Guarantees that every change must preserve
 

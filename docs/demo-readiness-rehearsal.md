@@ -34,38 +34,19 @@ visible after a successful retry and completion. The corrected UI was rechecked
 on a second failed provisioning case, and regression coverage follows that recovery
 through the same LiveView.
 
-## Roteiro PT-BR: processo independente
+## Presenter walkthrough for an independent process
 
-Use a instalação isolada descrita no guia. Entre como admin@escola.example.
-Para repetir em um banco já ensaiado, use outra chave ainda não publicada; não
-substitua o processo existente ou seus casos.
+Use the isolated installation described in the [setup guide](school-demo.md). Sign in as `admin@escola.example`. If the database has already been used for a rehearsal, choose a new unpublished key to preserve the existing process and cases.
 
-1. Abra **Modelos de fluxo**. Escolha **Formulário e aprovações**, chave
-   mostra_cultural_demo e nome **Organização da mostra cultural**. Crie o rascunho.
-2. Em Mapeamentos, associe Solicitante a **Professor**, Responsável a **Coordenação**
-   e Departamento responsável a **Coordenação**. Salve. Isso utiliza concessões
-   existentes; não concede novos papéis às pessoas.
-3. Em Editar itens, prepare um **Campo** na seção Solicitação: chave activity_date,
-   rótulo **Data da atividade**, tipo **Data**. Salve.
-4. Edite a etapa inicial para **Proposta da mostra**. Adicione etapa review,
-   **Revisão da Coordenação**, sem marcar inicial/final. Use **Subir** para colocá-la
-   entre a proposta e Concluída. Salve edições pendentes antes de reorganizar.
-5. Edite a transição complete: rótulo **Aprovar mostra**, origem Revisão da
-   Coordenação, destino Concluída, papel no departamento atribuído **Responsável**.
-   Exija resumo/data e mantenha a proibição de aprovação pelo próprio solicitante.
-6. Prepare outra **Transição**, chave submit, **Enviar proposta para revisão**:
-   proposta → revisão, papel do próprio solicitante **Solicitante**, resumo/data
-   obrigatórios. O envio pelo solicitante é intencional; a aprovação continua separada.
-7. Prepare uma **Visualização** board, **Preparação por etapa**, tipo **Quadro por
-   etapa**, colunas etapa, data e resumo. Revise os papéis, departamentos, etapas e
-   caminhos. Clique **Publicar versão revisada** e **Confirmar publicação**.
-8. Saia e entre como docente@escola.example. Abra o novo processo e **Iniciar registro**.
-   Use resumo **Oficina fictícia de histórias e desenhos**, data **18/11/2026**.
-   Salve, aguarde a confirmação e envie para revisão. O solicitante não recebe a
-   ação Aprovar mostra. Abra o fluxo desta versão para explicar o caminho.
-9. Volte como admin. Selecione Preparação por etapa e Filtrar. Abra o cartão em outra
-   aba, aprove a mostra e observe o quadro conectado: o caso passa para Concluída.
-   Consulte o fluxo fixado no caso e a lista acessível de etapas/conexões.
+1. Open **Modelos de fluxo**. Choose **Formulário e aprovações**, enter the key `mostra_cultural_demo` and the name **Organização da mostra cultural**, then create the draft.
+2. Under **Mapeamentos**, map **Solicitante** to **Professor**, **Responsável** to **Coordenação** and **Departamento responsável** to **Coordenação**. Save. These mappings use existing grants and leave people’s roles unchanged.
+3. Under **Editar itens**, prepare a **Campo** in the **Solicitação** section. Use the key `activity_date`, the label **Data da atividade** and the type **Data**. Save.
+4. Rename the initial stage **Proposta da mostra**. Add the stage `review` with the label **Revisão da Coordenação**. Leave both initial and final unchecked. Save pending edits, then use **Subir** to place the stage between the proposal and **Concluída**.
+5. Edit the `complete` transition. Label it **Aprovar mostra**, set the source to **Revisão da Coordenação** and the destination to **Concluída**. Select **Responsável** as the role in the assigned department. Require the summary and date, and keep self-approval disabled.
+6. Add a **Transição** with the key `submit` and label **Enviar proposta para revisão**. It takes the proposal to review, requires the summary and date, and uses the requester’s own **Solicitante** role. The requester submits and a separate actor approves.
+7. Add a **Visualização** with the key `board`, label **Preparação por etapa** and type **Quadro por etapa**. Include the stage, date and summary columns. Review the roles, departments, stages and paths. Select **Publicar versão revisada**, then **Confirmar publicação**.
+8. Sign out, then sign in as `docente@escola.example`. Open the new process and select **Iniciar registro**. Enter **Oficina fictícia de histórias e desenhos** as the summary and **18/11/2026** as the date. Save, wait for confirmation and submit for review. Verify that the requester cannot select **Aprovar mostra**. Open the flow pinned to this version to explain the path.
+9. Sign back in as the administrator. Select **Preparação por etapa** and **Filtrar**. Open the card in a separate tab, approve the event and watch the connected board move the case to **Concluída**. Inspect its pinned flow and the accessible list of stages and connections.
 
 This proof used only the typed builder controls for configuration: no JSON editing,
 fixture injection or direct database edits. The resulting process is local workflow
@@ -79,31 +60,13 @@ and keyboard Tab navigation were exercised. The longer label/scrolling checks fr
 
 ![Completed independent board](evidence/demo-readiness/d04-builder-completed-board.png)
 
-## Roteiro PT-BR: quatro exemplos da escola
+## Presenter walkthrough for the four school examples
 
-1. Como admin, abra compras. Confira o histórico de devolução de **Tecidos**, edite a
-   justificativa, salve e aguarde **Formulário salvo**. Consulte seu fluxo e o quadro.
-   Compare com docente: apenas a compra própria aparece; a demonstração independente
-   também permite criar propostas, mas não aprová-las.
-2. Como familia@escola.example, use **Abrir processos → Abrir participação** na página
-   **Matrícula de estudantes · Família**. A entrada é de participação, não o menu
-   interno da equipe. Abra uma matrícula em Correção, ajuste Ano/série, salve no
-   botão desse campo e reenvie. A página não mostra avaliação acadêmica, pagamento
-   ou identidade interna de TI. Não há envio real.
-3. Como ti@escola.example, abra uma matrícula com provisionamento falho. Só a
-   identidade mínima aparece. Tentar concluir antes do sucesso deve mostrar o
-   bloqueio. Use **Tentar novamente**, aguarde duas tentativas com sucesso e conclua.
-   O erro anterior deve desaparecer. Se não houver mais casos falhos no banco já
-   ensaiado, use os casos históricos ou prepare novamente a demo descartável pelo
-   procedimento explícito do guia; rerun não desfaz ações já realizadas.
-4. Como direcao@escola.example, abra um passeio em Análise de segurança. Confira
-   data, roteiro, riscos e transporte fictícios. Marque as medidas como Sim, salve
-   e aguarde a confirmação antes de aprovar. A aprovação usa o orçamento sintético.
-5. A parte confidencial é opcional. A direção vê três ocorrências e pode consultar
-   triagem/comunicação. Não vê as notas privadas. Como orientacao@escola.example,
-   aparecem apenas os dois casos atribuídos; abra Acompanhamento e confira suas
-   notas, sem disciplina/comunicação. Como admin, a lista de casos de incidentes
-   deve continuar vazia. Não copie notas privadas para mensagens curadas.
+1. As the administrator, open purchasing. Inspect the return history for **Tecidos**, edit its justification, save and wait for **Formulário salvo**. Open the flow and board. Compare this with the teacher’s view, which shows only their own purchase. In the independent demonstration, the teacher can create proposals and a separate reviewer approves them.
+2. As `familia@escola.example`, select **Abrir processos → Abrir participação** to reach **Matrícula de estudantes · Família** through the participant entry. Open an enrollment in **Correção**, edit **Ano/série**, save using that field’s button, and resubmit. Academic assessment, payment and internal IT identity are hidden. Delivery is simulated.
+3. As `ti@escola.example`, open an enrollment with failed provisioning. Only minimal identity information appears. Attempt to complete it to see the blocking condition. Select **Tentar novamente**, wait for the second attempt to succeed, then complete the enrollment. The earlier error should disappear. If earlier rehearsals used up the failed cases, inspect historical cases or follow the guide’s explicit reset procedure for the disposable demo. Rerunning setup preserves completed actions.
+4. As `direcao@escola.example`, open a trip in **Análise de segurança**. Check its fictional date, itinerary, risks and transport. Mark the safety measures **Sim**, save, and wait for confirmation before approving. Approval uses the synthetic budget.
+5. The confidential example is optional. The dean sees three incidents and can inspect triage and communication. Private notes are hidden. As `orientacao@escola.example`, open **Acompanhamento** for one of the two assigned cases and inspect the notes. Discipline and communication are hidden. As the administrator, verify that the incident list is empty. Keep private notes out of curated messages.
 
 Browser observations and mutations in this run:
 

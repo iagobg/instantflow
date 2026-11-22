@@ -6,7 +6,7 @@ Build a general-purpose, multi-organization workflow platform using Elixir and P
 
 ## Confirmed requirements
 
-- User-facing UI, validation, notifications, accessibility labels, and demo content are PT-BR. Engineering documents and identifiers may be English.
+- User-facing UI, validation, notifications, accessibility labels, and demo content are PT-BR. Project documentation is in English. Engineering identifiers may be English.
 - Multiple isolated organizations, each with its own departments, memberships, workflows, and records.
 - Administrators customize workflows through a constrained visual editor.
 - Payments, notifications, and provisioning are explicitly simulated.
@@ -30,7 +30,7 @@ The current delivery priority is the [school demo milestone](../sprint_plan/demo
 7. [Verification](07-verification.md)
 8. [Decision register](08-decisions.md)
 9. [Import/export](09-template-interchange.md)
-10. [PT-BR authoring guide](workflow_authoring_guide.pt-BR.md)
+10. [Workflow authoring guide](workflow_authoring_guide.md)
 11. [Illustrative template](examples/simple_approval.json)
 12. [Sprint progression](../sprint_plan/sprint_index.md)
 13. [Custom Python automation: judgment and staged scope](10-python-automation.md)

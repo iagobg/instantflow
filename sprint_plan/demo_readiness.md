@@ -39,7 +39,7 @@ Acceptance: fresh local setup gives a populated school without manual DB edits, 
 
 ### D01 implementation checkpoint — 2026-10-23
 
-The [isolated setup and PT-BR walkthrough](../docs/school-demo.md) now provide
+The [isolated setup and presenter walkthrough](../docs/school-demo.md) now provide
 an explicit instantflow_demo target and guarded setup/reset entry point. The first
 scenario contains eight purchasing cases across seven stages, including partial
 receipt, completion, cancellation and a valid return for revision. Explicit
@@ -60,7 +60,7 @@ seven reviewed synthetic PDFs, two failed simulated provisionings and one comple
 retry path. Incidents retain actor-private history and assigned counselor notes;
 the presenter has no dean/counselor grants and cannot discover the three cases.
 Separate family, admissions, IT, director and counselor accounts are documented in
-[the PT-BR guide](../docs/school-demo.md).
+[the demo guide](../docs/school-demo.md).
 
 A real browser check found the original enrollment board configured with only its
 stage. The demo now publishes a supported definition with student name and school
@@ -113,7 +113,7 @@ cover current/pinned publications, corrections and other-user refresh, revocatio
 confidential-case denial, participant/tenant isolation, long labels and editor reuse.
 Validation: the focused flow/editor suite passed (20 tests, zero failures, seed
 830214), mix assets.build passed, mix precommit passed (360 tests, zero failures,
-seed 636776), and git diff --check passed. See [the current flow walkthrough](../docs/school-demo.md#fluxo-publicado-d02).
+seed 636776), and git diff --check passed. See [the current flow walkthrough](../docs/school-demo.md#published-flow-d02).
 
 ## D03 — Genuine authorized stage boards
 
@@ -140,7 +140,7 @@ survive live transitions, corrections and permission refreshes.
 Focused backend/LiveView tests cover all D03 acceptance scenarios. A real 1280 × 720
 browser check verified populated/empty columns, an allowed case transition with
 live board refresh, restricted counts and horizontal keyboard scrolling. See the
-[implementation, PT-BR walkthrough and evidence](../docs/stage-boards.md).
+[implementation, walkthrough and evidence](../docs/stage-boards.md).
 
 The known intermittent LiveView invalid-session failure recurred in an initial
 full run. Numeric-only token diagnostics captured a later rejection with the signed timestamp
@@ -155,7 +155,7 @@ the successful run does not close the clock gate.
 
 ## D04 — Rehearsal and release of the demo
 
-- [x] Write a short PT-BR presenter walkthrough: login → school/process overview → populated board → published flow → open/edit/advance a case → observe board update → restricted-user comparison.
+- [x] Write a short presenter walkthrough using the app’s PT-BR labels: login → school/process overview → populated board → published flow → open/edit/advance a case → observe board update → restricted-user comparison.
 - [x] Include a builder proof: create an independent process from a supported starter, change fields/stages/transitions and configure a board through the UI, review local bindings, publish, create and advance a case, then find it on the generated board/flow. No JSON or application-code changes should be needed for that supported scenario. Do not present seeded definitions alone as proof of builder usability.
 - [x] Exercise each of the four school examples briefly, with a deeper enrollment or purchase narrative. Keep any confidential demo optional and explicitly authorized. Prove the new shared flow/board also works for the independent builder-created process.
 - [x] Verify desktop layout at the actual presentation size, keyboard navigation, long labels, useful empty/error states and page reload/login stability. Investigate the documented intermittent invalid-session observation if reproduced; repeated passing reruns alone do not resolve a reproduced defect.
@@ -165,7 +165,7 @@ Acceptance: a clean setup plus the entire presenter script succeeds without deve
 
 ### D04 implementation and rehearsal checkpoint — 2026-10-24
 
-The [PT-BR script and evidence](../docs/demo-readiness-rehearsal.md) record an
+The [presenter script and evidence](../docs/demo-readiness-rehearsal.md) record an
 independent approvals process built with typed UI controls: added date field,
 review stage, requester submission, separate reviewer approval, board, reviewed
 local bindings and publication. Teacher case #42 completed and moved in another

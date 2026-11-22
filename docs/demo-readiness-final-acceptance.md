@@ -70,7 +70,7 @@ cookies did not replace the original demo session. Both services remain availabl
 
 ## Accepted presenter walkthrough
 
-The exact PT-BR route is in [the presenter script](demo-readiness-rehearsal.md).
+The route through the Portuguese interface is documented in [the presenter script](demo-readiness-rehearsal.md).
 The accepted clean pass used its purchasing, enrollment, trips, optional confidential
 example and independent builder sections, with these concrete outcomes:
 

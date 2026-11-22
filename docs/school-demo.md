@@ -1,51 +1,32 @@
-# Escola Horizonte: preparação isolada da demonstração
+# Escola Horizonte demo setup
 
-O setup D01 instala 12 matrículas, oito compras, seis passeios e três ocorrências
-inteiramente fictícias. Os requisitos D01–D04 passaram na
-[aceitação final a partir de instalação limpa](demo-readiness-final-acceptance.md).
-O ensaio inclui o processo independente construído pela interface, permissões,
-fluxo publicado, quadro por etapas, teclado, rótulos longos e estabilidade de sessão.
+The D01 setup installs 12 fictional enrollments, eight purchases, six trips and three incidents. D01–D04 passed on a clean installation. The rehearsal covered building an independent process through the interface, permissions, the published flow, the stage board, keyboard use, long labels and session stability. [Final acceptance](demo-readiness-final-acceptance.md)
 
-A sessão atual está em [127.0.0.1:4002](http://127.0.0.1:4002), com
-[seis famílias separadas](demo-family-isolation.md), duas matrículas por conta.
-Essa instalação nova usa o cluster local 55434; a instalação aceita anteriormente
-no cluster 55433 permanece preservada, com o servidor parado. A demo antiga em
-4001 também foi parada. O processo independente do ensaio anterior permanece
-naquele banco preservado; a instalação atual começa com os quatro exemplos escolares.
-As credenciais locais foram fornecidas na conversa; não estão no Git.
-O [roteiro PT-BR](demo-readiness-rehearsal.md) e o
-[relatório do relógio](demo-clock-remediation.md) detalham operação e limites.
-A aceitação é local, com dados fictícios e integrações simuladas.
+The recorded demo installation used [127.0.0.1:4002](http://127.0.0.1:4002) with six separate family accounts and two enrollments per account. It used local PostgreSQL port 55434. The earlier accepted installation on port 55433 was preserved with its server stopped, and the old demo server on port 4001 was also stopped. The independently built process remained in the earlier database. The new installation started with the four school examples. Local credentials were shared privately. Acceptance covered local use with fictional data and simulated integrations. [Family isolation](demo-family-isolation.md) · [Presenter walkthrough](demo-readiness-rehearsal.md) · [Clock report](demo-clock-remediation.md)
 
-## Preparar e iniciar
+## Prepare and start the demo
 
-Use o runtime fixado em .tool-versions, dependências já instaladas e PostgreSQL 16
-local, conforme o README. Exporte as credenciais locais do operador e do runtime
-por variáveis de ambiente; não grave credenciais no Git. Em um cluster existente,
-preserve a senha atual do papel instantflow_runtime.
+Use the runtime pinned in `.tool-versions`, the installed dependencies and local PostgreSQL 16 as described in the README. Supply operator and runtime credentials through environment variables. Keep credentials out of Git. On an existing cluster, retain the current password for the `instantflow_runtime` role.
 
-Em um terminal Bash, na raiz do projeto:
+From the project root, in Bash:
 
 ~~~sh
 export MIX_ENV=dev
 export PGHOST=localhost
 export PGPORT=55434
 export INSTANTFLOW_DEMO_DATABASE=instantflow_demo
-# Remova destinos de operador usados em outros trabalhos neste terminal.
+# Clear operator targets left over from other work in this shell.
 unset OPERATOR_DATABASE_URL MIGRATION_DATABASE
-# Digite uma senha fictícia de 12 a 128 caracteres; ela não será exibida.
-read -r -s -p 'Senha local dos novos usuários fictícios: ' DEMO_PASSWORD
+# Enter a fictional password of 12 to 128 characters. Input is hidden.
+read -r -s -p 'Local password for new demo accounts: ' DEMO_PASSWORD
 export DEMO_PASSWORD
 mix instantflow.demo.setup --database instantflow_demo
 PORT=4002 mix phx.server
 ~~~
 
-Abra [a demo local](http://127.0.0.1:4002). A porta separada permite manter um
-servidor de desenvolvimento existente. O seletor de banco deve permanecer exportado
-no terminal do servidor: as duas conexões usam instantflow_demo. Sem a variável,
-a configuração de desenvolvimento continua usando instantflow_dev.
+Open the [local demo](http://127.0.0.1:4002). The separate port allows an existing development server to keep running. Keep the database selector exported in the server shell so both connections use `instantflow_demo`. Without it, the development configuration uses `instantflow_dev`.
 
-Somente em um **cluster novo**, antes do primeiro setup, provisione o login do runtime:
+**On a new cluster only**, provision the runtime login before the first setup:
 
 ~~~sh
 mix ecto.create -r Instantflow.OperatorRepo
@@ -53,237 +34,124 @@ mix ecto.migrate -r Instantflow.OperatorRepo
 mix instantflow.db_roles
 ~~~
 
-Esses comandos exigem as mesmas variáveis da demo acima. O último configura a
-senha do papel compartilhado do cluster; não o use para trocar inadvertidamente
-uma senha usada por outros bancos. O setup normal não altera esse papel.
+Use the same demo environment variables for these commands. The last command sets the password for a cluster-wide role. Changing it on an existing cluster can affect other databases. Normal demo setup preserves that role.
 
-O setup exige ambiente dev, seleção explícita de instantflow_demo e ambas as
-conexões no mesmo host/porta local. Recusa produção, banco omitido, outro nome,
-URL de operador, socket alternativo ou divergência entre destinos. Não executa
-os seeds antigos e não toca nos bancos de trabalho existentes.
+Setup requires the `dev` environment, explicit selection of `instantflow_demo`, and both connections on the same local host and port. It rejects production, an omitted or different database name, an operator URL, an alternate socket, or mismatched destinations. It skips the legacy seeds and preserves existing work databases.
 
-## Contas e limites de acesso
+## Accounts and access
 
-As 13 contas usam a senha digitada na primeira instalação. Senhas existentes são preservadas.
+All 13 accounts use the password entered at first installation. Subsequent runs preserve existing passwords.
 
-| Conta | Papel local e concessões explícitas | Demonstração |
+| Account | Local role and explicit grants | What to demonstrate |
 |---|---|---|
-| admin@escola.example | Administração; teacher/head em Coordenação, finance/finance_allocator em Financeiro, operations em Operações, admissions em Secretaria e it em TI | Vê compras, passeios e matrículas; cria processos e executa as etapas autorizadas de outros solicitantes |
-| docente@escola.example | Colaboradora; teacher em Coordenação | Vê apenas sua requisição de cadernos; edita e envia a proposta, sem aprovar ou reservar |
-| compras@escola.example | Colaborador; teacher em Coordenação | Solicitante de seis compras, dos passeios e dos relatos de ocorrência; sem aprovar ou reservar |
-| secretaria@escola.example | Colaboradora; admissions em Secretaria | Cria matrículas, verifica a família, revisa documentos e solicita correções |
-| ti@escola.example | Colaborador; it em TI | Vê apenas identidade mínima, acompanha a falha simulada e tenta novamente o provisionamento |
-| familia@escola.example | Participante externo; vínculo familiar verificado nos estudantes 01 e 05 | Vê e edita dados familiares nas etapas permitidas; não vê avaliação interna, pagamento ou notas privadas |
-| familia.santos@escola.example | Participante externo; estudantes 02 e 06 | Apenas suas duas matrículas |
-| familia.costa@escola.example | Participante externo; estudantes 03 e 07 | Apenas suas duas matrículas |
-| familia.lima@escola.example | Participante externo; estudantes 04 e 08 | Apenas suas duas matrículas |
-| familia.rocha@escola.example | Participante externo; estudantes 09 e 10 | Apenas suas duas matrículas |
-| familia.alves@escola.example | Participante externo; estudantes 11 e 12 | Apenas suas duas matrículas |
-| direcao@escola.example | Colaboradora; dean em Direção | Aprova segurança dos passeios; vê triagem/resolução das ocorrências; atribui orientação e simula comunicação |
-| orientacao@escola.example | Colaboradora; counselor em Orientação | Vê relato e notas privadas apenas nos dois casos atribuídos; não vê disciplina nem comunicação |
+| admin@escola.example | Administrator. `teacher` and `head` in Coordenação, `finance` and `finance_allocator` in Financeiro, `operations` in Operações, `admissions` in Secretaria, `it` in TI | Sees purchases, trips and enrollments. Creates processes and carries out authorized steps on other users’ requests. |
+| docente@escola.example | Staff, `teacher` in Coordenação | Sees only their notebook requisition. Edits and submits it. Approval and budget reservation require another actor. |
+| compras@escola.example | Staff, `teacher` in Coordenação | Requests six purchases and the trips, and reports the incidents. Cannot approve or reserve funds. |
+| secretaria@escola.example | Staff, `admissions` in Secretaria | Creates enrollments, verifies the family, reviews documents and requests corrections. |
+| ti@escola.example | Staff, `it` in TI | Sees minimal identity information, inspects a simulated failure and retries provisioning. |
+| familia@escola.example | External participant with a verified family relationship to students 01 and 05 | Sees and edits family data at permitted stages. Internal assessment, payment and private notes are hidden. |
+| familia.santos@escola.example | External participant, students 02 and 06 | Only these two enrollments |
+| familia.costa@escola.example | External participant, students 03 and 07 | Only these two enrollments |
+| familia.lima@escola.example | External participant, students 04 and 08 | Only these two enrollments |
+| familia.rocha@escola.example | External participant, students 09 and 10 | Only these two enrollments |
+| familia.alves@escola.example | External participant, students 11 and 12 | Only these two enrollments |
+| direcao@escola.example | Staff, `dean` in Direção | Approves trip safety, sees incident triage and resolution, assigns a counselor and simulates communication. |
+| orientacao@escola.example | Staff, `counselor` in Orientação | Sees the report and private notes on the two assigned cases. Discipline and communication are hidden. |
 
-A administração não ignora a separação de funções: uma pessoa não pode reservar
-orçamento ou confirmar pagamento para sua própria solicitação. O apresentador
-não recebe dean, counselor ou finance_reverser e não descobre os três incidentes.
-A direção também não lê as notas privadas da orientação. Todas as pessoas e
-referências são fictícias; nenhum pagamento, envio ou provisionamento é real.
+Separation of duties also applies to administrators. A requester cannot reserve funds or confirm payment on their own request. The presenter has none of the `dean`, `counselor` or `finance_reverser` grants and cannot discover the three incidents. The dean cannot read private counseling notes. All identities and references are fictional. Payment, delivery and provisioning are simulated.
 
-## Inventário inicial e roteiro curto
+## Initial inventory and purchasing walkthrough
 
-O comando imprime JSON com banco, versão primária, todas as versões preservadas,
-contagens por etapa e papéis disponíveis. A publicação inicial de requisição é v1.
+The setup command prints JSON containing the database, primary version, all preserved versions, counts by stage and available roles. The initial purchasing publication is v1. Stage labels below match the board.
 
-| Etapa | Casos | Exemplo |
+| Stage | Cases | Example |
 |---|---:|---|
-| Solicitada | 2 | Cadernos; tecidos devolvidos para revisão |
-| Aprovação da área | 1 | Livros |
-| Aprovação financeira | 1 | Tintas |
-| Compra | 1 | Jogos de lógica |
-| Recebimento | 1 | Sementes; recebimento parcial de 2 unidades |
-| Concluída | 1 | Mapas |
-| Cancelada | 1 | Pastas |
+| Solicitada | 2 | Notebooks and fabric returned for review |
+| Aprovação da área | 1 | Books |
+| Aprovação financeira | 1 | Paint |
+| Compra | 1 | Logic games |
+| Recebimento | 1 | Seeds, with a partial receipt of two units |
+| Concluída | 1 | Maps |
+| Cancelada | 1 | Folders |
 
-A dotação fictícia é R$ 10.000,00. Os casos têm título, justificativa, quantidade,
-valor e atribuição de departamento. Este modelo não possui campos de prazo ou
-urgência; nenhum campo foi inventado fora do contrato publicado. Não há documentos
-ou integrações externas neste processo. Pedidos e recebimentos são simulados.
+The fictional allocation is R$ 10.000,00. Each case has a title, justification, quantity, value and department assignment. The published template has no deadline or urgency fields, documents or external integrations. Orders and receipts are simulated.
 
-1. Entre como admin e abra Processos → Requisição de materiais e bens → Quadro de Acompanhamento.
-2. Abra a compra de tintas e execute Reservar orçamento. Observe a etapa Compra.
-3. Abra tecidos e confira no histórico a devolução da aprovação da área para Solicitada.
-   Edite a justificativa e reenvie para análise.
-4. Em outra sessão, entre como docente: só a compra de cadernos aparece. Envie-a;
-   essa conta não recebe ações de aprovação/reserva e não descobre as outras compras.
-5. Volte à sessão admin e confira a atualização. Isso é um roteiro preliminar;
-   a aceitação visual completa permanece em D04; o quadro D03 já está implementado.
+1. Sign in as the administrator. Open **Processos → Requisição de materiais e bens → Quadro de Acompanhamento**.
+2. Open the paint requisition and select **Reservar orçamento**. The ticket moves to **Compra**.
+3. Open the fabric requisition. Its history shows a return from **Aprovação da área** to **Solicitada**. Edit the justification and resubmit it for review.
+4. Sign in as the teacher in another session. Only the notebook requisition appears. Submit it. The teacher cannot approve, reserve funds or discover the other purchases.
+5. Return to the administrator’s session to see the update. This preliminary walkthrough exercised the D03 board. D04 covered full visual acceptance.
 
-## Matrículas, passeios e ocorrências (D01)
+## Enrollments, trips and incidents (D01)
 
-| Processo | Distribuição inicial da publicação primária |
+| Process | Initial distribution in the primary publication |
 |---|---|
-| Matrículas (12) | Rascunho 2; documentos 2; correção 1; acadêmica 2; pagamento 2; provisionamento 2; concluída 1 |
-| Passeios (6) | Proposta, acadêmica, financeira, transporte, segurança e aprovado: um em cada |
-| Ocorrências (3) | Triagem 1; acompanhamento 1; encerrada 1 |
+| Enrollments (12) | 2 draft, 2 document review, 1 correction, 2 academic review, 2 payment, 2 provisioning, 1 completed |
+| Trips (6) | 1 each in proposal, academic review, financial review, transport, safety and approved |
+| Incidents (3) | 1 in triage, 1 in follow-up, 1 closed |
 
-As matrículas têm nome fictício, série, família verificada e um PDF privado
-inofensivo por caso. Sete documentos já foram revisados pela Secretaria;
-os demais aguardam revisão. Dois provisionamentos estão com falha simulada
-para demonstrar **Tentar novamente** com TI. O concluído registra falha, nova
-tentativa e sucesso antes de concluir. A avaliação acadêmica é interna.
-Os documentos expiram após 30 dias; não são renovados no rerun. Para um ensaio
-posterior à validade, prepare outra instalação isolada. Bases com o vínculo antigo
-compartilhado são recusadas pelo setup; ele não redistribui vínculos já editados.
-Preserve a base antiga e use um cluster novo para a distribuição de seis famílias.
+Each enrollment contains a fictional name, school year, verified family and harmless private PDF. The admissions office has reviewed seven documents. The rest await review. Two provisionings have simulated failures so IT can demonstrate **Tentar novamente**. The completed enrollment records a failure, retry and success before completion. Academic assessment is internal.
 
-1. Como admin, abra Matrícula de estudantes e selecione Quadro de Acompanhamento.
-   Use Filtrar somente para aplicar filtros aos registros. Compare o quadro e o fluxo publicado; abra a matrícula concluída e
-   confira o histórico simulado. A Secretaria criou os casos, permitindo a
-   confirmação financeira pelo apresentador sem violar separação de funções.
-2. Como família, abra a página Família do processo. Confira somente as duas matrículas da família Oliveira,
-   escolha a que aguarda correção, ajuste a série e reenvie. Compare com a visão
-   interna: avaliação, pagamento e identidade mínima de TI não são expostos.
-3. Como admin, abra Aprovação de passeios: há destinos, datas, roteiro, riscos e
-   transporte fictícios. O calendário usa as datas de novembro de 2026. A aprovação
-   de segurança exige a conta Direção; o orçamento é o mesmo fundo sintético de compras.
-4. O exemplo confidencial é opcional. Admin e docente veem zero ocorrências.
-   Entre como Direção para triagem/resolução; depois Orientação para as notas dos
-   dois casos atribuídos. Não copie notas privadas na comunicação curada.
+Documents expire after 30 days. Rerunning setup preserves their original expiry. Prepare another isolated installation for a rehearsal after expiry. Setup rejects databases using the old shared family relationship and preserves relationships people have already edited. Keep the old database and use a new cluster for the six-family distribution.
 
-O setup preserva casos editados, senhas, documentos, tentativas e versões antigas.
-Uma publicação aposentada é substituída por uma nova primária sem reescrever pins.
-A melhoria de cartões da matrícula admite somente a publicação anterior conhecida,
-com bindings iguais: publica uma nova versão com nome/série no quadro. Outros
-desvios falham explicitamente. No banco já usado em ensaios, os casos antigos ficam
-na versão anterior; o inventário separa as contagens por publicação.
+1. As the administrator, open **Matrícula de estudantes** and select **Quadro de Acompanhamento**. Use **Filtrar** to apply record filters. Compare the board with the published flow. Open the completed enrollment and inspect the simulated history. The admissions office created the cases, so the presenter can confirm payment without violating separation of duties.
+2. As a family member, open the process’s **Família** page. Verify that only the Oliveira family’s two enrollments appear. Open the one awaiting correction, edit the school year and resubmit. Compare this page with the internal view. It hides academic assessment, payment and the minimal identity information released to IT.
+3. As the administrator, open **Aprovação de passeios** and inspect the fictional destinations, dates, itineraries, risks and transport details. The calendar uses dates in November 2026. Safety approval requires the **Direção** account. The budget uses the same synthetic fund as purchasing.
+4. The confidential example is optional. The administrator and teacher see zero incidents. Sign in as **Direção** for triage and resolution, then as **Orientação** to inspect the notes on the two assigned cases. Keep private notes out of curated messages.
 
-## Quadro por etapas (D03)
+Setup preserves edited cases, passwords, documents, attempts and earlier versions. When it replaces a retired publication with a new primary version, existing cases keep their original pins. The enrollment card upgrade accepts only the known previous publication with matching bindings. It publishes a version whose board shows the name and school year. Other differences cause an explicit failure. Cases from earlier rehearsals stay on their previous version, and the inventory reports counts by publication.
 
-No processo, selecione **Gargalos por etapa** em Visualização e clique em **Filtrar**.
-O quadro mostra a versão publicada selecionada, inclusive etapas vazias e os totais
-autorizados por coluna. Cada coluna tem até dez cartões por página; processos com
-mais de dez etapas também têm paginação de etapas. Use a rolagem horizontal ou o
-teclado para chegar às etapas finais. Abra um cartão com Ctrl+clique para manter
-o quadro conectado enquanto executa a ação normal no caso em outra aba.
+## Stage board (D03)
 
-O [relatório D03](stage-boards.md) registra o ensaio, capturas e limites. Nesse ensaio,
-o caso #2 (Livros) avançou de Aprovação da área para Aprovação financeira. As outras
-alterações de D02 foram preservadas. A falha intermitente de sessão foi reproduzida
-em um teste completo e continua como pendência explícita de D04; o diagnóstico
-capturou uma rejeição de token com timestamp 2907 ms à frente do relógio do
-verificador. A estabilidade do relógio local não foi corrigida; esse resultado
-não explica automaticamente ocorrências antigas sem rastreamento.
+In the process, select **Gargalos por etapa** under **Visualização** and click **Filtrar**. The board shows the selected publication, including empty stages and authorized column totals. Each column has up to ten cards per page. Processes with more than ten stages also paginate the stages. Scroll horizontally or use the keyboard to reach the final stages. Ctrl+click a card to keep the board connected while acting on the case in another tab.
 
-## Fluxo publicado (D02)
+In the D03 rehearsal, case #2 (**Livros**) moved from **Aprovação da área** to **Aprovação financeira**. The other D02 changes were preserved. A full test reproduced the intermittent session failure, which was still open for D04 at that point. The diagnostic captured a rejected token timestamp 2,907 ms ahead of the verifier’s clock. Local clock stability was still unresolved. Earlier failures without traces could have other causes. [D03 rehearsal, screenshots and limits](stage-boards.md)
 
-1. No processo, escolha **Ver fluxo publicado**. O cabeçalho identifica o número,
-   a publicação e o contexto da versão mais recente. A visão geral acompanha novas
-   publicações, preservando o filtro de destaque escolhido.
-2. Escolha uma etapa em **Destacar conexões da etapa** para acompanhar suas entradas
-   e saídas. O diagrama tem rolagem própria; **Lista de etapas e conexões** mantém
-   os nomes completos, os destinos e as indicações inicial/final em texto.
-3. Abra um caso e escolha **Ver fluxo desta versão**. A versão é a fixada no caso,
-   inclusive quando existe publicação mais nova ou rascunho alterado. A etapa atual
-   aparece no diagrama e na lista. Transições e correções por outro usuário atualizam
-   essa indicação através das invalidações já usadas pelo runtime.
-4. Use **Voltar ao registro** ou **Voltar aos casos**. Administradores também têm
-   um link para **Modelos de fluxo**; colaboradores podem consultar o fluxo sem
-   receber acesso à edição.
+## Published flow (D02)
 
-As rotas são /o/horizonte/processos/ID/fluxo e
-/o/horizonte/processos/ID/registros/CASO/fluxo. A consulta não aceita um ID de versão
-arbitrário: a visão geral resolve a publicação atual e o caso resolve seu próprio pin.
-A tela informa quando uma versão é histórica/arquivada.
+1. From the process, select **Ver fluxo publicado**. The heading identifies the version number, publication and context of the latest version. The overview follows new publications and preserves the selected highlight filter.
+2. Select a stage under **Destacar conexões da etapa** to inspect its incoming and outgoing paths. The diagram scrolls independently. **Lista de etapas e conexões** gives full names, destinations and initial/final markers in text.
+3. Open a case and select **Ver fluxo desta versão**. This opens the version pinned to the case, even if there is a newer publication or an edited draft. The diagram and list identify its current stage. When another user makes a transition or correction, the runtime’s existing invalidation mechanism updates that indication.
+4. Use **Voltar ao registro** or **Voltar aos casos**. Administrators also have a **Modelos de fluxo** link. Staff can inspect the flow with read access.
 
-O diagrama só recebe nomes, chaves, tipos de conexão e marcas inicial/final. Não
-recebe vínculos locais, valores dos formulários, configuração de efeitos ou guardas.
-Conexões cujo histórico é restrito aos atores ficam fora da visão geral; no caso,
-a política existente de histórico determina quais aparecem. As ações permitidas
-continuam sendo verificadas na experiência normal do registro. Públicos de páginas
-de participantes não ganham uma rota alternativa para um diagrama interno. Acesso
-revogado limpa o diagrama aberto após a invalidação/revalidação.
+The routes are `/o/horizonte/processos/ID/fluxo` and `/o/horizonte/processos/ID/registros/CASO/fluxo`. The overview resolves the current publication and the case resolves its own version pin. Neither accepts an arbitrary version ID. The page identifies historical and archived versions.
 
-O [ensaio visual de D02](demo-flow-visual-rehearsal.md) foi executado em 1280 × 720.
-Foram verificados navegação, seleção/rolagem por teclado, atualização em outra aba,
-edição permitida, conta restrita e estado de acesso negado. Um ajuste no hook passou
-a centralizar a etapa atual quando o diagrama do caso é aberto. O limite anterior
-do serviço de aprovação do navegador não se repetiu.
+The diagram receives only names, keys, connection types and initial/final markers. Local bindings, form values, effect configuration and guards remain private. Connections whose history is restricted to their actors are omitted from the overview. On a case, the existing history policy determines which connections appear. The record page checks permission for each action. Participant page access grants no alternate route to an internal diagram. When access is revoked, invalidation and revalidation clear an open diagram.
 
-O ensaio deixou o caso #3 em Compra e atualizou a justificativa do caso #7. Também
-criou o rascunho #1, ainda não publicado, para testar rótulos longos. A versão
-publicada continua sendo v1. O setup preservará essas mudanças; o inventário acima
-continua descrevendo o cenário inicial de uma instalação limpa. O relatório registra
-as contagens finais, capturas e os testes visuais ainda pendentes para D03/D04.
+The 1280 × 720 visual rehearsal checked navigation, keyboard selection and scrolling, updates in another tab, permitted edits, a restricted account and the access-denied state. A hook adjustment centered the current stage when opening a case diagram. The browser approval service’s earlier limitation did not recur. [D02 visual rehearsal](demo-flow-visual-rehearsal.md)
 
-Validação D02: suite focada de fluxo/editor com 20 testes e zero falhas (seed
-830214); mix assets.build passou; mix precommit passou com 360 testes e zero falhas
-(seed 636776); git diff --check passou. A implementação parte do commit D01
-29156a4. D01 ainda tem cenários pendentes. D03 foi implementado e ensaiado separadamente; D04 permanece incompleto.
+The rehearsal left case #3 in **Compra** and updated the justification on case #7. It also created unpublished draft #1 to test long labels. The published version remained v1. Setup preserves these changes. The inventory above describes a clean installation. The rehearsal report records final counts, screenshots and the visual checks that were still open for D03/D04.
 
-## Repetir, preservar ou reiniciar
+At the D02 checkpoint, the focused flow/editor suite passed 20 tests (seed 830214). `mix assets.build` and `git diff --check` passed. `mix precommit` passed 360 tests (seed 636776). Implementation started at D01 commit `29156a4`. Some D01 scenarios were still pending then. D03 was implemented and rehearsed separately, and D04 was still open.
 
-Execute o mesmo setup novamente para completar casos ainda não criados. Cada
-caso e seu histórico inicial são uma única transação com chave fixa por versão.
-Se um passo falhar, a transação inteira desse caso falha explicitamente. Casos
-já criados não são editados ou avançados novamente, mesmo após uso pelo apresentador.
-A alocação do orçamento também possui chave idempotente. Grants previstos são
-reestabelecidos pelo setup; contas revogadas/inativas não são reativadas.
+## Repeat, preserve or reset the demo
 
-Publicações ativas divergentes do fixture interrompem o setup para revisão.
-Publicações aposentadas permanecem intactas: uma nova versão suportada e seus
-casos tornam-se a história principal. O inventário distingue versões anteriores.
+Run the same setup to create any missing cases. Each case and its initial history share a transaction with a fixed per-version key. If one step fails, the entire transaction for that case fails explicitly. Rerunning setup preserves existing cases, including any changes the presenter made. Budget allocation also uses an idempotency key. Setup restores the expected grants and leaves revoked or inactive accounts disabled.
 
-Para voltar ao cenário inicial, pare o servidor da demo e execute **somente se
-quiser descartar todo o conteúdo de instantflow_demo**:
+If an active publication differs from the fixture, setup stops for review. Retired publications remain intact. A new supported version and its cases become the primary scenario. The inventory distinguishes earlier versions.
+
+**To discard all contents of `instantflow_demo` and restore the initial scenario**, stop the demo server and run:
 
 ~~~sh
 mix instantflow.demo.setup --reset --database instantflow_demo
 ~~~
 
-O reset não aceita outro banco ou um destino implícito. Ele remove também edições,
-novos processos e contas criadas na demo; os bancos dev/test ficam preservados.
-Não use mix ecto.reset para este roteiro.
+Reset requires an explicit `instantflow_demo` target. It removes edits, new processes and accounts created in the demo, and preserves the development and test databases. Do not use `mix ecto.reset` for this walkthrough.
 
-## Evidência do checkpoint
+## Checkpoint evidence
 
-Em 2026-10-23: criação limpa de instantflow_demo, migrações e duas execuções do
-setup passaram. Ambas reportaram oito casos, uma publicação e as mesmas sete
-etapas. Foi usado o login de runtime já provisionado no cluster local; não houve
-reset de banco existente nem alteração de senha do papel do cluster.
+On 2026-10-23, a clean creation of `instantflow_demo`, migrations and two setup runs succeeded. Both runs reported eight cases, one publication and the same seven stages. The local cluster used its previously provisioned runtime login. No existing database was reset and the cluster role password was preserved.
 
-Validação final: mix precommit passou com 350 testes e zero falhas (seed 487092).
-Os quatro testes novos passaram também isoladamente. O comando CLI recusou
---reset --database instantflow_dev antes de qualquer tarefa Ecto; git diff --check
-passou. O servidor isolado na porta 4001 respondeu HTTP 200 na página de login.
-O navegador foi encaminhado a essa URL para inspeção; não há evidência de ensaio
-visual autenticado neste checkpoint.
+At that checkpoint, `mix precommit` passed 350 tests (seed 487092). The four new tests also passed in isolation. The CLI rejected `--reset --database instantflow_dev` before invoking any Ecto task. `git diff --check` passed. The isolated server on port 4001 returned HTTP 200 for the sign-in page. The browser was directed there for inspection. Authenticated visual testing was still pending.
 
-Os testes em test/instantflow/demo cobrem destinos recusados, senhas inválidas,
-contagens autorizadas, propostas preenchidas, avanço permitido/negado, retorno
-para revisão, rerun após ação do apresentador, senha preservada, efeitos financeiros
-sem replay e versões aposentadas preservadas. A verificação de interface completa
-não foi executada neste checkpoint; contagens de testes não comprovam prontidão
-visual da demo.
+Tests in `test/instantflow/demo` cover rejected destinations, invalid passwords, authorized counts, populated proposals, permitted and denied transitions, returns for review, reruns after presenter actions, password preservation, financial effects without replay, and preservation of retired versions. Full interface verification was outside this checkpoint.
 
+## Navigation and collaboration after the redesign
 
-## Navegação e colaboração após o redesenho
+**Lista**, **Quadro de Acompanhamento**, **Atribuições** and **Fluxo do Processo** appear above the records. **Calendário** appears when configured. **Iniciar registro** is a separate action. Return links from records and flows preserve the originating view, filters, publication and pagination.
 
-Lista, Quadro de Acompanhamento, Atribuições e Fluxo do Processo ficam acima dos
-registros; Calendário aparece quando configurado. Iniciar registro é uma ação
-separada. Os links de volta do registro e do fluxo preservam visualização, filtros,
-publicação e paginação de origem.
+In the flow, **Visão geral** returns to the start of the diagram. **Voltar à etapa atual** appears on a record’s flow. Inspecting another stage leaves the record at its current stage. The text view includes all connections, including correction paths.
 
-No fluxo, Visão geral retorna ao início do diagrama; Voltar à etapa atual aparece
-no fluxo de um registro. Inspecionar outra etapa não altera o registro. As conexões
-completas aparecem em texto, inclusive caminhos de correção.
+**Próxima ação** takes the user to the confirmation controls. Drafts and conflicts link to their forms. Compare values before reapplying or discarding a draft. Reapplying keeps the whole draft without an automatic field-by-field merge. Reconnecting neither saves nor repeats an action. Closing a tab discards these record drafts.
 
-Próxima ação leva aos controles de confirmação. Rascunhos e conflitos têm links
-para seus formulários. Compare antes de reaplicar ou descartar: reaplicar mantém
-o rascunho inteiro, sem mesclagem automática campo a campo. Reconectar não salva
-nem repete ações. Fechar uma aba não preserva rascunhos de forma durável.
-
-A publicação existente ainda chama a etapa inicial de Solicitada, embora sua
-chave seja draft. Enviar para análise é a ação de envio. Não migre a publicação
-antiga durante a apresentação.
-
-Consulte a [aceitação do redesenho](ui-redesign-acceptance.md) para evidências,
-limitações e identificação da versão candidata.
+The existing publication calls its initial stage **Solicitada** and uses the key `draft`. **Enviar para análise** submits a proposal. Keep that publication in place during the presentation. [Redesign acceptance, limitations and candidate revision](ui-redesign-acceptance.md)

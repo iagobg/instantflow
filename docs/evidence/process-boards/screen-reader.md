@@ -1,23 +1,23 @@
-# Leitura do quadro com Orca
+# Reading the process board with Orca
 
-Uma sessão de Chromium com janela, Orca 46.1 e o sintetizador eSpeak NG percorreu o quadro de aprovação com 32 casos fictícios. O registro contém as frases que o Orca enviou para fala. O navegador usou a localidade pt-BR e o Orca manteve seus nomes de controles em inglês. Um segundo navegador, isolado da sessão de acessibilidade, alterou um caso ao mesmo tempo.
+Orca 46.1 and the eSpeak NG synthesizer read the approval board with 32 fictional cases in a Chromium window. The transcript records the phrases Orca sent to speech. Chromium used the pt-BR locale and Orca used English control names. A second browser, isolated from the accessibility session, updated a case while the first was open.
 
-| Interação | Resultado observado |
+| Interaction | Observed result |
 | --- | --- |
-| Entrada no quadro | O leitor apresentou o título e o resumo do documento. Nenhum contador de coluna foi anunciado automaticamente. Antes do ajuste, a entrada também lia contadores das colunas, inclusive três repetições de “Final · 0 exibidos de 0 correspondentes”. |
-| Foco no seletor de etapa | “Ir para etapa combo box.” e “Todas as etapas.” |
-| Foco no cabeçalho de Rascunho | O Orca leu o nome e o nível do cabeçalho, depois a posição da janela de cartões, “Inicial · 10 exibidos de 30 correspondentes.” |
-| Outra pessoa move o caso em foco | O link do mesmo caso manteve o foco em Em análise. O leitor apresentou o novo contexto do link e um único aviso com as duas contagens, “Rascunho · 29 casos. Em análise · 3 casos”. |
-| Queda de conexão depois de confirmar outro caso | “Sem conexão · ações indisponíveis”, uma vez. |
-| Reconexão enquanto o comprovante aguarda resposta | “Conferindo alterações…”, uma vez. Após a liberação da resposta, “Ao vivo” e “A ação foi confirmada. O quadro está atualizado.” |
-| Atualizações sem mudanças | Três reconciliações antes da alteração e três depois da recuperação produziram zero frases. |
+| Open the board | Orca read the title and document summary. The column counts stayed silent. Before the change, Orca also read the counts, including “Final · 0 exibidos de 0 correspondentes” three times. |
+| Focus the stage picker | “Ir para etapa combo box.” followed by “Todas as etapas.” |
+| Focus the Rascunho heading | Orca read the heading name and level, then the number of matching cards on the page, “Inicial · 10 exibidos de 30 correspondentes.” |
+| Another user moves the focused case | Focus stayed on the same case link in **Em análise**. Orca read the link’s new context and announced both changed counts once, “Rascunho · 29 casos. Em análise · 3 casos”. |
+| Lose the connection after confirming another case | “Sem conexão · ações indisponíveis”, once. |
+| Reconnect while waiting for the command receipt | “Conferindo alterações…”, once. When the response arrived, Orca read “Ao vivo” and “A ação foi confirmada. O quadro está atualizado.” |
+| Refresh with no changes | Three reconciliations before the change and three after recovery produced no speech. |
 
-O teste coletou as linhas de fala do próprio Orca no Linux com AT-SPI, Speech Dispatcher e saída de áudio nula. O Chromium usado foi o Google Chrome for Testing 156.0.8078.4, em uma área de trabalho privada de 1440 × 900. A inteligibilidade do áudio em um dispositivo físico e a experiência de um participante usando seu próprio leitor continuam pendentes. [Transcrição após o login](release/screen-reader.json)
+The test captured Orca’s speech output on Linux with AT-SPI, Speech Dispatcher and a null audio output. It ran Google Chrome for Testing 156.0.8078.4 on a private 1440 × 900 desktop. Audio intelligibility on a physical device and a participant’s experience with their own screen reader still need evaluation. [Post-login transcript](release/screen-reader.json)
 
-## Reproduzir
+## Reproduce the check
 
-1. Prepare um banco PostgreSQL de testes descartável, migre-o e compile os assets do projeto. Escolha um sufixo exclusivo para `MIX_TEST_PARTITION` começando por `_input_`. O cenário altera dois casos fictícios por execução.
-2. Em um terminal, configure `MIX_ENV=test`, `FLOW_BOARD_SCENARIO=performance`, `FLOW_PROBE_PORT=0` e `FLOW_CAPTURE_DIR` para um diretório temporário. Execute `mix run --no-start scripts/rehearse_process_board.exs` e aguarde `UX_FIXTURE_READY`.
-3. Na mesma sessão gráfica isolada do navegador, inicie Speech Dispatcher e Orca com fala habilitada e `--debug-file` apontando para um arquivo temporário privado. O log completo pode conter dados de formulários.
-4. Configure `ORCA_DEBUG_LOG` com esse caminho. `PLAYWRIGHT_MODULE` e `CHROMIUM_EXECUTABLE` podem indicar instalações locais. Execute `node test/browser/process_board_screen_reader.cjs "$FLOW_CAPTURE_DIR" "$FLOW_CAPTURE_DIR/transcript.json"`. A saída JSON começa após a autenticação.
-5. Encerre o servidor de teste e a sessão gráfica quando o roteiro terminar. [Roteiro do teste](../../../test/browser/process_board_screen_reader.cjs)
+1. Prepare and migrate a disposable PostgreSQL test database, then build the project assets. Choose a unique `MIX_TEST_PARTITION` suffix beginning with `_input_`. Each run changes two fictional cases.
+2. Set `MIX_ENV=test`, `FLOW_BOARD_SCENARIO=performance` and `FLOW_PROBE_PORT=0`. Point `FLOW_CAPTURE_DIR` to a temporary directory. Run `mix run --no-start scripts/rehearse_process_board.exs` and wait for `UX_FIXTURE_READY`.
+3. Start Speech Dispatcher and Orca with speech enabled in the browser’s isolated graphical session. Point Orca’s `--debug-file` at a private temporary file. The full log can contain form data.
+4. Set `ORCA_DEBUG_LOG` to that path. Use `PLAYWRIGHT_MODULE` and `CHROMIUM_EXECUTABLE` to select local installations if needed. Run `node test/browser/process_board_screen_reader.cjs "$FLOW_CAPTURE_DIR" "$FLOW_CAPTURE_DIR/transcript.json"`. The JSON transcript starts after sign-in.
+5. Stop the test server and graphical session when the rehearsal finishes. [Browser driver](../../../test/browser/process_board_screen_reader.cjs)
