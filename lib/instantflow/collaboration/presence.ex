@@ -5,7 +5,7 @@ defmodule Instantflow.Collaboration.Presence do
   alias Instantflow.{Access, Repo, Tenant}
   alias Instantflow.Identity.{Membership, User}
   alias Instantflow.WorkflowCatalog.{Retirement, Version}
-  alias Instantflow.WorkflowRuntime.{AccessFacts, Policy, Ticket}
+  alias Instantflow.WorkflowRuntime.{AccessFacts, ParticipantPolicy, Policy, Ticket}
   @peer_batch_size 250
   @publication_interval 15
   @idle_timeout_seconds 45
@@ -74,7 +74,7 @@ defmodule Instantflow.Collaboration.Presence do
 
         if active_section do
           unless active_section in editable, do: Repo.rollback(:forbidden)
-          touch(fresh, ticket.id, active_section)
+          touch(fresh, topic(fresh.organization_id, ticket.id), :section, active_section)
         end
 
         keys = Enum.map(readable, & &1["key"])
@@ -94,8 +94,7 @@ defmodule Instantflow.Collaboration.Presence do
     )
   end
 
-  defp touch(scope, ticket_id, section) do
-    topic = topic(scope.organization_id, ticket_id)
+  defp touch(scope, topic, attribute, value) do
     key = to_string(scope.id)
     pid = self()
     now = System.system_time(:second)
@@ -106,13 +105,13 @@ defmodule Instantflow.Collaboration.Presence do
     current = Phoenix.Tracker.get_by_key(__MODULE__, topic, key) |> List.keyfind(pid, 0)
 
     case current do
-      {^pid, %{membership_id: member, section: ^section, seen_at: seen_at}}
+      {^pid, %{^attribute => ^value, membership_id: member, seen_at: seen_at}}
       when member == scope.id and is_integer(seen_at) and seen_at <= now and
              now - seen_at < @publication_interval ->
         :ok
 
       _ ->
-        meta = %{membership_id: scope.id, section: section, seen_at: now}
+        meta = %{attribute => value, membership_id: scope.id, seen_at: now}
 
         case update(pid, topic, key, meta) do
           {:error, :nopresence} -> track(pid, topic, key, meta)
@@ -121,45 +120,90 @@ defmodule Instantflow.Collaboration.Presence do
     end
   end
 
+  @doc false
+  def participant_fields(_, _, _, _, [], _), do: MapSet.new()
+
+  def participant_fields(scope, ticket, version, page, editable, active_ref) do
+    topic = participant_topic(scope.organization_id, ticket.id, page["key"])
+    if active_ref in editable, do: touch(scope, topic, :field, active_ref)
+
+    own_ref =
+      case Phoenix.Tracker.get_by_key(__MODULE__, topic, to_string(scope.id))
+           |> List.keyfind(self(), 0) do
+        {_, meta} -> meta.phx_ref
+        nil -> nil
+      end
+
+    sections = Map.new(version.definition["sections"], &{&1["key"], &1})
+
+    recent(topic, :field, editable, own_ref)
+    |> project_peers(scope, ticket, version, fn query -> Repo.all(query) end, fn member,
+                                                                                 facts,
+                                                                                 metas ->
+      if ParticipantPolicy.allowed?(member, ticket, version, page, facts) do
+        for meta <- metas,
+            section = sections[hd(String.split(meta.field, "."))],
+            Policy.section?(member, ticket, version, section, :read, facts),
+            Policy.section?(member, ticket, version, section, :edit, facts),
+            do: meta.field
+      else
+        []
+      end
+    end)
+    |> MapSet.new()
+  end
+
   defp authorized_editors(scope, ticket, version, visible) do
+    topic(scope.organization_id, ticket.id)
+    |> recent(:section, visible, nil)
+    |> project_peers(scope, ticket, version, &named_members/1, fn member, facts, metas ->
+      for meta <- metas,
+          section = Enum.find(version.definition["sections"], &(&1["key"] == meta.section)),
+          Policy.section?(member, ticket, version, section, :read, facts),
+          Policy.section?(member, ticket, version, section, :edit, facts),
+          do: %{section: meta.section, name: member.user.name, user_id: member.user_id}
+    end)
+    |> Enum.uniq_by(&{&1.section, &1.user_id})
+  end
+
+  defp recent(topic, attribute, visible, excluded_ref) do
     cutoff = System.system_time(:second) - @idle_timeout_seconds
 
-    metas =
-      topic(scope.organization_id, ticket.id)
-      |> list()
-      |> Enum.flat_map(fn {_key, %{metas: metas}} -> metas end)
-      |> Enum.filter(fn
-        %{membership_id: id, section: section, seen_at: seen_at}
-        when is_integer(id) and id > 0 and id < 9_223_372_036_854_775_807 and is_integer(seen_at) ->
-          section in visible and seen_at > cutoff
+    topic
+    |> list()
+    |> Enum.flat_map(fn {_key, %{metas: metas}} -> metas end)
+    |> Enum.filter(fn
+      %{^attribute => value, membership_id: id, seen_at: time, phx_ref: ref}
+      when is_integer(id) and id > 0 and id < 9_223_372_036_854_775_807 and is_integer(time) ->
+        value in visible and time > cutoff and ref != excluded_ref
 
-        _ ->
-          false
-      end)
-      |> Enum.uniq_by(&{&1.membership_id, &1.section})
-      |> Enum.group_by(& &1.membership_id)
+      _ ->
+        false
+    end)
+    |> Enum.uniq_by(&{&1.membership_id, Map.fetch!(&1, attribute)})
+    |> Enum.group_by(& &1.membership_id)
+  end
 
-    # Peer facts are read under the viewer's shared authorization gate. No peer
-    # record projection or peer lock upgrade is needed for this advisory snapshot.
+  defp named_members(query) do
+    Repo.all(from [m, u] in query, select: {m, u.name})
+    |> Enum.map(fn {member, name} -> %{member | user: %User{id: member.user_id, name: name}} end)
+  end
+
+  defp project_peers(metas, scope, ticket, version, load_members, project) do
     metas
     |> Map.keys()
     |> Enum.sort()
     |> Enum.chunk_every(@peer_batch_size)
     |> Enum.flat_map(fn ids ->
-      members =
-        Repo.all(
-          from m in Membership,
-            join: u in User,
-            on: u.id == m.user_id,
-            where:
-              m.organization_id == ^scope.organization_id and m.id in ^ids and m.active and
-                u.active,
-            order_by: m.id,
-            select: {m, u.name}
-        )
-        |> Enum.map(fn {member, name} ->
-          %{member | user: %User{id: member.user_id, name: name}}
-        end)
+      query =
+        from m in Membership,
+          join: u in User,
+          on: u.id == m.user_id,
+          where:
+            m.organization_id == ^scope.organization_id and m.id in ^ids and m.active and u.active,
+          order_by: m.id
+
+      members = load_members.(query)
 
       grants =
         members
@@ -168,29 +212,17 @@ defmodule Instantflow.Collaboration.Presence do
         |> Map.new(&{&1.id, &1.grants})
 
       members =
-        Enum.map(members, fn member ->
-          %{
-            member
-            | grants:
-                if(member.id == scope.id, do: scope.grants, else: Map.get(grants, member.id, []))
-          }
+        Enum.map(members, fn m ->
+          %{m | grants: if(m.id == scope.id, do: scope.grants, else: Map.get(grants, m.id, []))}
         end)
 
       facts = AccessFacts.load(members, ticket, version)
-
-      Enum.flat_map(members, fn member ->
-        Enum.flat_map(Map.fetch!(metas, member.id), fn meta ->
-          section = Enum.find(version.definition["sections"], &(&1["key"] == meta.section))
-
-          if Policy.section?(member, ticket, version, section, :read, facts[member.id]) and
-               Policy.section?(member, ticket, version, section, :edit, facts[member.id]),
-             do: [%{section: meta.section, name: member.user.name, user_id: member.user_id}],
-             else: []
-        end)
-      end)
+      Enum.flat_map(members, &project.(&1, facts[&1.id], Map.fetch!(metas, &1.id)))
     end)
-    |> Enum.uniq_by(&{&1.section, &1.user_id})
   end
+
+  def participant_topic(org_id, ticket_id, page_key),
+    do: topic(org_id, ticket_id) <> ":participant:" <> page_key
 
   def topic(organization_id, ticket_id),
     do: "organization:#{organization_id}:ticket:#{ticket_id}:presence"

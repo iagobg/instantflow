@@ -2,6 +2,7 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
   @moduledoc "Bounded, pinned participant projections and adapters to existing guarded commands."
   import Ecto.Query
   alias Instantflow.{Repo, Tenant, WorkflowRuntime, PrivateDocuments}
+  alias Instantflow.Collaboration.Presence
   alias Instantflow.WorkflowCatalog.{Definition, Retirement, Version}
   alias Instantflow.WorkflowCatalog.ParticipantPages, as: Contract
 
@@ -52,14 +53,72 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
 
   def route(_, _), do: :denied
 
-  def get(actor, workflow_id, page_key, id) do
+  def get(actor, workflow_id, page_key, id, options \\ []) do
     Tenant.read(
       actor,
       fn scope ->
         {ticket, version, page} = resolve!(scope, workflow_id, page_key, id, true)
-        {:ok, project(scope, ticket, version, page)}
+        data = project(scope, ticket, version, page)
+
+        if Keyword.has_key?(options, :presence) do
+          editable = for field <- data.fields, field.editable?, do: field.ref
+
+          peers =
+            Presence.participant_fields(
+              scope,
+              ticket,
+              version,
+              page,
+              editable,
+              options[:presence]
+            )
+
+          {:ok,
+           Map.merge(data, %{
+             peer_fields: peers,
+             authorization: Instantflow.Access.fingerprint(scope)
+           })}
+        else
+          {:ok, data}
+        end
       end,
       {:error, :not_found}
+    )
+  end
+
+  @doc "Reauthorize the page, the released field and the peer audience without reading any field values."
+  def presence(actor, workflow_id, page_key, id, active_ref \\ nil) do
+    Tenant.read(
+      actor,
+      fn scope ->
+        {ticket, version, page} = resolve!(scope, workflow_id, page_key, id)
+        facts = Map.fetch!(AccessFacts.load([scope], ticket, version), scope.id)
+        sections = Map.new(version.definition["sections"], &{&1["key"], &1})
+
+        readable =
+          for ref <- page["participant"]["fields"],
+              section = sections[hd(String.split(ref, "."))],
+              Policy.section?(scope, ticket, version, section, :read, facts),
+              do: {ref, section}
+
+        editable =
+          for {ref, section} <- readable,
+              Policy.section?(scope, ticket, version, section, :edit, facts),
+              do: ref
+
+        if active_ref && active_ref not in editable, do: Repo.rollback(:forbidden)
+
+        {:ok,
+         %{
+           revision: ticket.revision,
+           authorization: Instantflow.Access.fingerprint(scope),
+           readable: MapSet.new(readable, &elem(&1, 0)),
+           editable: MapSet.new(editable),
+           peer_fields:
+             Presence.participant_fields(scope, ticket, version, page, editable, active_ref)
+         }}
+      end,
+      {:error, :forbidden}
     )
   end
 

@@ -1,6 +1,6 @@
 # Per-process boards and live collaboration
 
-[Sprint index](sprint_index.md) · In progress · 21 November 2026 · 3 of 8 milestones accepted (1, 4 and 5)
+[Sprint index](sprint_index.md) · In progress · 21 November 2026 · 4 of 8 milestones accepted (1, 2, 4 and 5)
 
 A coordinator opens Compras, sees the purchase requests they may access, reviews one card, requests a correction with a reason, and sees the card move on both colleagues’ screens. A family correcting the request can tell what it has saved and recover from a concurrent edit. These are the two end-to-end journeys for this increment.
 
@@ -88,9 +88,11 @@ The [baseline and fixture inventory](../docs/evidence/process-boards/journey-bas
 
 - [x] Give participant fields visible pending, saving, acknowledged, and conflict states. Preserve the draft and its observed revisions while editing remains authorized. On a conflict, show the current permitted value beside the draft. Offer explicit discard or reapply followed by save. Check pending drafts in the transition handler as well as disabling the button.
 - [x] Handle two edited fields in one section. Saving the first advances the section revision. Reconcile the second against what the user saw and preserve its input. For staff whole-form reapply, show differences per field, including a peer’s changes to fields the user left untouched. Show the complete proposed result before saving.
-- [ ] Reuse the staff case’s existing Phoenix Presence projection. Put an authorized, linked summary near the heading and a local cue at the relevant form. Publish after actual editing, update on section change, and clear activity on save, discard, departure, and inactivity. Handle two tabs and suppress duplicate notices. Keep heartbeat renewal tied to recent interaction. For participant pages, respect the narrower field and audience policy. Use a generic cue only where the existence of another editor may be disclosed.
+- [x] Reuse the staff case’s existing Phoenix Presence projection. Put an authorized, linked summary near the heading and a local cue at the relevant form. Publish after actual editing, update on section change, and clear activity on save, discard, departure, and inactivity. Handle two tabs and suppress duplicate notices. Keep heartbeat renewal tied to recent interaction. For participant pages, respect the narrower field and audience policy. Use a generic cue only where the existence of another editor may be disclosed.
 
 **Exit evidence.** Two staff edit different sections successfully. In the same section, Bruno sees Ana’s activity and can preserve both intended changes after a race. A family with an unsaved correction cannot advance through either UI or LiveView event. It can compare, reapply, save, and then submit the exact value shown. Revocation clears protected drafts and notices. An idle tab stops claiming someone is editing. [Staff editor](../lib/instantflow/collaboration/editor.ex) · [Presence](../lib/instantflow/collaboration/presence.ex) · [Participant page](../lib/instantflow_web/live/participant_live.ex)
+
+Two independent guardian accounts editing the same released field saw an anonymous warning in Chromium. The warning cleared after saving. LiveView coverage exercises different fields, separate participant pages, idle expiry and revoked access. The page rechecks the editor’s and viewer’s permissions before showing the field label. [Participant presence regressions](../test/instantflow_web/live/participant_presence_live_test.exs) · [Two-browser rehearsal](../test/browser/participant_collaboration.cjs)
 
 ## 3. Expose connection state and protect pending actions
 

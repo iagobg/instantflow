@@ -5,17 +5,17 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 
-const fixtureFile = path.join(__dirname, '../../.local/participant-browser-fixture.json')
+const fixtureFile = process.env.PARTICIPANT_BROWSER_FIXTURE || path.join(__dirname, '../../.local/participant-browser-fixture.json')
 const fixture = JSON.parse(fs.readFileSync(fixtureFile, 'utf8'))
 const base = 'http://127.0.0.1:' + fixture.port
 const field = kind => `[id="participant-${kind}-application.student_name"]`
 
-async function openSession(browser, errors) {
+async function openSession(browser, errors, email) {
   const context = await browser.newContext()
   const page = await context.newPage()
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(base + '/entrar')
-  await page.getByLabel('E-mail', {exact: true}).fill(fixture.email)
+  await page.getByLabel('E-mail', {exact: true}).fill(email)
   await page.getByLabel('Senha', {exact: true}).fill('fictional-password-123')
   await page.locator('#login-submit').click()
   await page.waitForURL('**/o/**')
@@ -61,16 +61,23 @@ async function openBoard(context, errors) {
 }
 
 async function run() {
-  const browser = await chromium.launch({headless: true})
+  const browser = await chromium.launch({headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE})
   const errors = []
   try {
-    const first = await openSession(browser, errors)
-    const peer = await openSession(browser, errors)
+    const first = await openSession(browser, errors, fixture.email)
+    const peer = await openSession(browser, errors, fixture.peer_email)
     const {board, stage, id} = await openBoard(first.context(), errors)
     const input = first.locator(field('input'))
     const stamp = Date.now()
     const draft = 'Correção final fora de linha ' + stamp
     const peerValue = 'Resposta já salva ' + stamp
+
+    await input.fill('Rascunho privado da primeira sessão')
+    await peer.locator(field('peer')).waitFor()
+    assert.equal(await peer.locator('#participant-editing-summary a').count(), 1)
+    assert.ok(!(await peer.locator('#participant-record').innerText()).includes('Rascunho privado da primeira sessão'))
+    await first.locator(field('discard')).click()
+    await peer.locator(field('peer')).waitFor({state: 'detached'})
 
     await input.fill('Correção antes da queda')
     await first.locator('#participant-action-controls[disabled]').waitFor()
@@ -113,7 +120,7 @@ async function run() {
     await board.waitForFunction(id => document.activeElement.id === 'participant-open-' + id, id)
     assert.notEqual(await board.locator('#participant-stage-picker select').inputValue(), stage)
     assert.deepEqual(errors, [])
-    console.log('Participant keyboard board navigation, two-session conflict, offline recovery, guarded submission, and board movement passed.')
+    console.log('Participant keyboard board navigation, anonymous field cue, two-guardian conflict, offline recovery, guarded submission and board movement passed.')
   } finally {
     await browser.close()
   }

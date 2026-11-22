@@ -14,12 +14,12 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPolicy do
     end)
   end
 
-  def allowed?(scope, ticket, version, page) do
+  def allowed?(scope, ticket, version, page, facts \\ :live) do
     visible?(scope, version, page) and
-      Instantflow.WorkflowRuntime.Policy.discover?(scope, ticket, version) and
+      Instantflow.WorkflowRuntime.Policy.discover?(scope, ticket, version, facts) and
       Enum.any?(
         page["participant"]["audience"],
-        &Instantflow.WorkflowRuntime.Policy.actor?(scope, ticket, version, &1)
+        &Instantflow.WorkflowRuntime.Policy.actor?(scope, ticket, version, &1, facts)
       )
   end
 

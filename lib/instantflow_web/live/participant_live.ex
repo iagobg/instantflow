@@ -4,7 +4,8 @@ defmodule InstantflowWeb.ParticipantLive do
   alias Instantflow.WorkflowRuntime.{ParticipantBoards, ParticipantPages}
   alias InstantflowWeb.ParticipantBoardComponents, as: Board
   alias Instantflow.{Delivery, Presentation, WorkflowRuntime}
-  alias InstantflowWeb.{FieldValues, ParticipantBoardReview}
+  alias InstantflowWeb.{FieldValues, ParticipantBoardReview, ParticipantEditing}
+
 
   def mount(params, _, socket) do
     if connected?(socket) do
@@ -43,6 +44,7 @@ defmodule InstantflowWeb.ParticipantLive do
        action_form: to_form(%{}, as: :action),
        upload_form: to_form(%{}, as: :upload)
      )
+     |> ParticipantEditing.init()
      |> ParticipantBoardReview.reset()
      |> allow_upload(:document,
        accept: ~w(.pdf .png .jpg .jpeg),
@@ -85,6 +87,11 @@ defmodule InstantflowWeb.ParticipantLive do
         filters = Board.filters(params)
 
         socket =
+          if params["page_key"] != socket.assigns.page_key,
+            do: ParticipantEditing.leave(socket),
+            else: socket
+
+        socket =
           if params["page_key"] != socket.assigns.page_key || filters != socket.assigns.filters,
             do: ParticipantBoardReview.reset(socket),
             else: socket
@@ -120,7 +127,28 @@ defmodule InstantflowWeb.ParticipantLive do
     end
   end
 
+  def handle_info(%Phoenix.Socket.Broadcast{event: "presence_diff", topic: topic}, socket),
+    do: {:noreply, ParticipantEditing.schedule(socket, topic)}
+
+  def handle_info({:timeout, ref, :participant_peers}, socket) do
+    if ref == socket.assigns.presence_refresh do
+      socket = assign(socket, :presence_refresh, nil)
+      {:noreply, ParticipantEditing.refresh(socket, nil, &load/1)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_info({:timeout, ref, :participant_editing_idle}, socket) do
+    if ref == socket.assigns.activity_timer,
+      do: {:noreply, ParticipantEditing.stop(socket, socket.assigns.active_ref)},
+      else: {:noreply, socket}
+  end
+
   def handle_info(_, socket), do: {:noreply, load(socket)}
+
+  def handle_event("heartbeat", _, %{assigns: %{record_id: id}} = socket) when is_integer(id),
+    do: {:noreply, load_record(socket, socket.assigns.active_ref)}
 
   def handle_event(event, _, socket) when event in ~w(reconcile heartbeat),
     do: {:noreply, load(socket)}
@@ -159,12 +187,25 @@ defmodule InstantflowWeb.ParticipantLive do
         clean? =
           (event == "recover-draft" and params["pending"] != "true" and
              params["baseline"] == baseline(field.type, value)) or
-            FieldValues.cast(field.type, value) == field.value
+            baseline(field.type, value) == baseline(field.type, field.value)
 
-        if clean? do
-          {:noreply, discard_draft(socket, field)}
-        else
-          {:noreply, put_draft(clear_flash(socket, :info), field, observed, form)}
+        active? =
+          event == "draft" && !clean? && socket.assigns.forms[ref].params["value"] != value
+
+        socket = ParticipantEditing.refresh(socket, if(active?, do: ref), &load/1)
+        field = editable_field(socket, ref)
+
+        cond do
+          is_nil(field) ->
+            {:noreply, socket}
+
+          clean? ->
+            {:noreply, discard_draft(ParticipantEditing.stop(socket, ref), field)}
+
+          true ->
+            socket = if active?, do: ParticipantEditing.start(socket, ref), else: socket
+
+            {:noreply, put_draft(clear_flash(socket, :info), field, observed, form)}
         end
     end
   end
@@ -172,6 +213,7 @@ defmodule InstantflowWeb.ParticipantLive do
   def handle_event("discard-field", %{"ref" => ref}, socket) do
     {:noreply,
      socket
+     |> ParticipantEditing.stop(ref)
      |> assign(:drafts, Map.delete(socket.assigns.drafts, ref))
      |> clear_flash(:error)
      |> load()}
@@ -217,6 +259,7 @@ defmodule InstantflowWeb.ParticipantLive do
         {:ok, _} ->
           socket =
             socket
+            |> ParticipantEditing.stop(field.ref)
             |> acknowledge_field(field, observed)
             |> clear_flash(:error)
             |> put_flash(:info, "Alteração salva em #{field.label}.")
@@ -441,17 +484,26 @@ defmodule InstantflowWeb.ParticipantLive do
     end
   end
 
-  defp load(socket) do
+  defp load(socket), do: load_record(socket, nil)
+
+  defp load_record(socket, active_ref) do
     case ParticipantPages.get(
            socket.assigns.current_scope,
            socket.assigns.workflow_id,
            socket.assigns.page_key,
-           socket.assigns.record_id
+           socket.assigns.record_id,
+           presence: active_ref
          ) do
       {:ok, data} ->
         requested_page = socket.assigns.page_key
         editable = for field <- data.fields, field.editable?, do: field.ref
         drafts = Map.take(socket.assigns.drafts, editable)
+        socket = ParticipantEditing.subscribe(socket, data.page_key)
+
+        socket =
+          if socket.assigns.active_ref in editable,
+            do: socket,
+            else: ParticipantEditing.stop(socket, socket.assigns.active_ref)
 
         forms =
           Map.new(data.fields, fn field ->
@@ -487,7 +539,9 @@ defmodule InstantflowWeb.ParticipantLive do
         socket =
           socket
           |> assign(
-            data: Map.drop(data, [:fields, :documents, :history, :actions, :messages]),
+            data:
+              Map.drop(data, [:fields, :documents, :history, :actions, :messages, :peer_fields]),
+            peer_fields: data.peer_fields,
             has_actions?: data.actions != [],
             page_title: data.label,
             page_key: data.page_key,
@@ -524,6 +578,7 @@ defmodule InstantflowWeb.ParticipantLive do
         # A synchronous cancel here can race with an already closed channel and
         # prevent the revoked view from redirecting.
         socket
+        |> ParticipantEditing.leave()
         |> assign(
           data: nil,
           forms: %{},
@@ -692,6 +747,16 @@ defmodule InstantflowWeb.ParticipantLive do
           </p><p :if={@data.status} id="participant-status">
             {@data.status}
           </p>
+          <div id="participant-editing-summary" aria-live="polite">
+            <p :if={MapSet.size(@peer_fields) > 0} class="presence-note">
+              Há edição em outra sessão:
+              <a
+                :for={field <- @data.fields}
+                :if={MapSet.member?(@peer_fields, field.ref)}
+                href={"#participant-input-#{field.ref}"}
+              >{field.label}</a>
+            </p>
+          </div>
           <div id="participant-fields" phx-update="stream">
             <div :for={{dom_id, field} <- @streams.fields} id={dom_id}>
               <%= if field.editable? do %>
@@ -733,6 +798,13 @@ defmodule InstantflowWeb.ParticipantLive do
                     type={field.type}
                     options={field.options}
                   />
+                  <p
+                    :if={MapSet.member?(@peer_fields, field.ref)}
+                    id={"participant-peer-#{field.ref}"}
+                    class="peer-editing presence-note"
+                  >
+                    Outra sessão está editando este campo.
+                  </p>
                   <p id={"participant-draft-status-#{field.ref}"} role="status">
                     <%= cond do %>
                       <% conflict? -> %>
