@@ -20,6 +20,7 @@ defmodule InstantflowWeb.ProcessLive do
   alias Instantflow.WorkflowRuntime.ProcessBoardSearch
   alias Instantflow.WorkflowCatalog.{Workspaces, Views}
   alias Instantflow.WorkflowRuntime.BoardVersions
+  alias InstantflowWeb.OrderDraft
 
   def mount(_, _, socket) do
     if connected?(socket),
@@ -76,6 +77,8 @@ defmodule InstantflowWeb.ProcessLive do
        current_workspace?: true,
        overview_flow_available?: false,
        cart: %{},
+       order_review: nil,
+       batch_key: Ecto.UUID.generate(),
        print_ticket: nil,
        instant_labels: %{},
        command_key: Ecto.UUID.generate(),
@@ -132,6 +135,11 @@ defmodule InstantflowWeb.ProcessLive do
              )}
 
           page ->
+            socket =
+              if socket.assigns.workflow_id == workflow_id && socket.assigns.visit_id == id,
+                do: socket,
+                else: OrderDraft.reset(socket)
+
             {:noreply,
              socket
              |> assign(
@@ -148,13 +156,7 @@ defmodule InstantflowWeb.ProcessLive do
                record_filters: context["filters"] || %{},
                ticket_search: String.trim(context["ticket_search"] || "") |> String.slice(0, 100),
                search_page: number(context["search_page"]) || 1,
-               cart:
-                 if(socket.assigns.workflow_id == workflow_id and socket.assigns.visit_id == id,
-                   do: socket.assigns.cart,
-                   else: %{}
-                 ),
-               print_ticket: nil,
-               batch_form: to_form(%{}, as: :batch)
+               print_ticket: nil
              )
              |> then(fn state ->
                stream(state, :cart_items, Map.values(state.assigns.cart), reset: true)
@@ -518,6 +520,42 @@ defmodule InstantflowWeb.ProcessLive do
     end
   end
 
+  def handle_event("inspect-order-draft", %{"token" => token}, socket) do
+    if socket.assigns.visit && map_size(socket.assigns.cart) == 0,
+      do: {:noreply, OrderDraft.inspect_saved(socket, token)},
+      else: {:noreply, socket}
+  end
+
+  def handle_event(
+        "restore-order-draft",
+        _,
+        %{assigns: %{order_review: %{token: token}}} = socket
+      ),
+      do: {:noreply, OrderDraft.inspect_saved(socket, token, true)}
+
+  def handle_event("discard-order-draft", _, %{assigns: %{order_review: %{}}} = socket),
+    do: {:noreply, OrderDraft.clear(socket)}
+
+  def handle_event(event, _, socket) when event in ~w(restore-order-draft discard-order-draft),
+    do: {:noreply, socket}
+
+  def handle_event(event, _, %{assigns: %{order_review: review}} = socket)
+      when not is_nil(review) and
+             event in ~w(add-item quick-add remove-item submit-batch batch-actor settle),
+      do:
+        {:noreply,
+         put_flash(socket, :error, "Restaure ou descarte o rascunho antes de continuar.")}
+
+  def handle_event("batch-actor", %{"batch" => %{"responsible_actor" => actor}}, socket)
+      when is_binary(actor) do
+    if OrderDraft.editable?(socket.assigns) do
+      form = to_form(%{"responsible_actor" => String.slice(actor, 0, 120)}, as: :batch)
+      {:noreply, socket |> assign(:batch_form, form) |> OrderDraft.changed()}
+    else
+      {:noreply, socket}
+    end
+  end
+
   def handle_event("add-item", %{"item" => p}, socket) do
     product =
       Map.get(socket.assigns.product_catalog, number(p["product_id"]))
@@ -526,7 +564,8 @@ defmodule InstantflowWeb.ProcessLive do
 
     revision = number(p["product_revision"])
 
-    if product && product.active && (revision == nil || revision == product.revision) && quantity &&
+    if OrderDraft.editable?(socket.assigns) && product && product.active &&
+         (revision == nil || revision == product.revision) && quantity &&
          quantity in 1..999 &&
          map_size(socket.assigns.cart) < 100 do
       id = Ecto.UUID.generate()
@@ -545,7 +584,8 @@ defmodule InstantflowWeb.ProcessLive do
       {:noreply,
        socket
        |> assign(:cart, Map.put(socket.assigns.cart, id, item))
-       |> stream_insert(:cart_items, item)}
+       |> stream_insert(:cart_items, item)
+       |> OrderDraft.changed()}
     else
       {:noreply,
        put_flash(
@@ -570,7 +610,8 @@ defmodule InstantflowWeb.ProcessLive do
         {:noreply, socket}
 
       {item, cart} ->
-        {:noreply, socket |> assign(:cart, cart) |> stream_delete(:cart_items, item)}
+        {:noreply,
+         socket |> assign(:cart, cart) |> stream_delete(:cart_items, item) |> OrderDraft.changed()}
     end
   end
 
@@ -588,17 +629,19 @@ defmodule InstantflowWeb.ProcessLive do
         }
       end)
 
-    case run(socket, %{
+    case Operations.command(socket.assigns.current_scope, %{
            "operation" => "submit_batch",
+           "workflow_id" => socket.assigns.workflow_id,
+           "key" => socket.assigns.batch_key,
            "session_id" => socket.assigns.visit_id,
            "responsible_actor" => p["responsible_actor"],
            "lines" => lines
          }) do
-      {:ok, socket, _} ->
-        {:noreply, socket |> assign(cart: %{}) |> stream(:cart_items, [], reset: true) |> load()}
+      {:ok, _} ->
+        {:noreply, socket |> OrderDraft.clear() |> load() |> put_flash(:info, "Lote registrado.")}
 
-      {:error, socket} ->
-        {:noreply, load(socket)}
+      {:error, reason} ->
+        {:noreply, socket |> put_flash(:error, message(reason)) |> load()}
     end
   end
 
@@ -895,6 +938,12 @@ defmodule InstantflowWeb.ProcessLive do
           reset: true
         )
         |> then(fn s ->
+          s =
+            if !OrderDraft.editable?(s.assigns) &&
+                 (s.assigns.order_review || s.assigns.cart != %{}),
+               do: if(visit, do: OrderDraft.clear(s), else: OrderDraft.reset(s)),
+               else: s
+
           if visit && s.assigns.batch_form.params == %{},
             do:
               assign(
@@ -908,6 +957,7 @@ defmodule InstantflowWeb.ProcessLive do
         end)
       else
         socket
+        |> OrderDraft.reset()
         |> assign(
           authorized: false,
           operational_archived?: false,
@@ -1347,6 +1397,14 @@ defmodule InstantflowWeb.ProcessLive do
         <div id="operations-connection" phx-hook="Collaboration" phx-update="ignore"></div>
         <p :if={@visit_id && !@visit} id="visit-not-found">Atendimento indisponível.</p>
         <section :if={@visit} id="active-visit" class="card template-section">
+          <div
+            id={"order-draft-#{OrderDraft.scope_key(@current_scope, @visit) |> String.replace("/", "-")}"}
+            phx-hook="OrderDraft"
+            phx-update="ignore"
+            role="status"
+            data-scope={OrderDraft.scope_key(@current_scope, @visit)}
+          >
+          </div>
           <h2>{@visit.session.resource_name} · Atendimento #{@visit.session.id}</h2>
           <p>
             {@labels["actor"]}: {Operations.actor_name(@visit.session)} · Dia operacional: {@visit.session.business_date}
@@ -1360,6 +1418,39 @@ defmodule InstantflowWeb.ProcessLive do
           <p :if={@visit.session.status == "settled"} id="visit-settled">
             Conta encerrada. O recurso está disponível para um novo atendimento.
           </p>
+        </section>
+        <section
+          :if={@order_review && @can_operate && @visit}
+          id="order-draft-review"
+          class="card template-section"
+          aria-labelledby="order-draft-title"
+        >
+          <h3 id="order-draft-title" tabindex="-1" phx-mounted={JS.focus()}>
+            Revisar lote recuperado
+          </h3>
+          <p>
+            {@order_review.preview.resource} · Atendimento #{@visit_id} · {@order_review.responsible}
+          </p>
+          <p :if={@order_review.preview.changed?} role="status">
+            O catálogo mudou. Confira os preços e destinos atuais.
+          </p>
+          <p :if={@order_review.preview.removed > 0}>
+            {@order_review.preview.removed} item(ns) indisponível(is) removido(s).
+          </p>
+          <ul>
+            <li :for={{_, item} <- Enum.sort(@order_review.preview.cart)}>
+              {item.quantity} × {item.name} · {Operations.money(item.unit_price)} por unidade · {item.destination}
+              <span :if={item.notes != ""}> · {item.notes}</span>
+            </li>
+          </ul>
+          <button
+            :if={map_size(@order_review.preview.cart) > 0}
+            id="restore-order-draft"
+            type="button"
+            class="btn primary"
+            phx-click="restore-order-draft"
+          >Restaurar lote para edição</button>
+          <button id="discard-order-draft" type="button" class="btn" phx-click="discard-order-draft">Descartar rascunho</button>
         </section>
         <%= for block <- @blocks do %>
           <%= case block do %>

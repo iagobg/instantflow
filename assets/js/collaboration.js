@@ -1,3 +1,5 @@
+import {setTransportState} from "./connection_recovery"
+
 // Install before the first channel join. Static LiveViews can already display
 // command buttons when the initial connection fails.
 export function guardWorkspaceCommands(liveSocket) {
@@ -20,9 +22,7 @@ export const WorkspaceConnection = {
   mounted() {
     this.workspace = this.el.closest(".app-shell")
     this.generation = 0
-    this.setState = state => {
-      document.documentElement.dataset.connection = state
-    }
+    this.setState = setTransportState
     this.setState("online")
   },
   disconnected() {
@@ -63,7 +63,7 @@ export const WorkspaceConnection = {
   destroyed() {
     this.generation++
     if (!document.getElementById(this.el.id) || document.getElementById(this.el.id) === this.el) {
-      delete document.documentElement.dataset.connection
+      setTransportState(null)
     }
   },
 }

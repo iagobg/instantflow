@@ -40,4 +40,42 @@ async function assertFocused(page, selector) {
   await page.waitForFunction(s => document.activeElement?.matches(s), selector)
 }
 
-module.exports = {loadFixture, session, tabTo, activate, assertFocused}
+// Forward the command but withhold the server response until the test reconnects.
+// The matching Phoenix reply proves the server processed the specific request.
+async function interruptReply(page, commandEvent) {
+  const loss = {armed: false, interrupted: false, dropped: 0, sent: 0}
+  let submittedRef
+  let acknowledged
+  loss.acknowledgement = new Promise(resolve => { acknowledged = resolve })
+  await page.routeWebSocket(url => url.pathname.endsWith('/live/websocket'), socket => {
+    const server = socket.connectToServer()
+    socket.onMessage(frame => {
+      if (typeof frame === 'string') {
+        const [, ref, , event, payload] = JSON.parse(frame)
+        if (event === 'event' && payload.event === commandEvent) {
+          loss.sent++
+          if (loss.armed) {
+            loss.armed = false
+            submittedRef = ref
+            loss.interrupted = true
+          }
+        }
+      }
+      server.send(frame)
+    })
+    server.onMessage(frame => {
+      if (loss.interrupted) {
+        loss.dropped++
+        if (typeof frame === 'string') {
+          const [, ref, , event] = JSON.parse(frame)
+          if (ref === submittedRef && event === 'phx_reply') acknowledged()
+        }
+      } else {
+        socket.send(frame)
+      }
+    })
+  })
+  return loss
+}
+
+module.exports = {loadFixture, session, tabTo, activate, assertFocused, interruptReply}

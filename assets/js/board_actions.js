@@ -1,3 +1,5 @@
+import {beginRecovery, endRecovery} from "./connection_recovery"
+
 const online = hook =>
   hook.liveSocket.isConnected() && document.documentElement.dataset.connection === "online"
 
@@ -109,7 +111,9 @@ export const BoardReceipt = {
       const entry = this.read()
       if (!entry || !this.liveSocket.isConnected()) return
       const key = this.storageKey()
+      const finish = beginRecovery(this)
       this.pushEvent("board-receipt", entry, reply => {
+        finish()
         if (this.storageKey() !== key || this.read()?.token !== entry.token) return
         this.store(null)
         this.el.textContent = reply.confirmed
@@ -122,6 +126,7 @@ export const BoardReceipt = {
   },
   updated() {
     if (this.key !== this.storageKey()) {
+      endRecovery(this)
       this.pending = null
       this.key = this.storageKey()
       this.el.textContent = ""
@@ -129,6 +134,7 @@ export const BoardReceipt = {
     }
   },
   disconnected() {
+    endRecovery(this)
     const form = document.getElementById("board-review-form")
     const board = this.el.closest('[phx-hook="BoardFocus"]')
     if (form && board && document.getElementById("board-review-panel")?.contains(document.activeElement)) {
@@ -136,5 +142,8 @@ export const BoardReceipt = {
     }
   },
   reconnected() { this.reconcile() },
-  destroyed() { document.removeEventListener("submit", this.onSubmit, true) },
+  destroyed() {
+    endRecovery(this)
+    document.removeEventListener("submit", this.onSubmit, true)
+  },
 }

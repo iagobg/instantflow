@@ -836,7 +836,7 @@ defmodule InstantflowWeb.ProcessComponents do
         </details>
         <h3>Itens ainda não enviados</h3>
         <p>
-          Este lote permanece apenas nesta tela até ser registrado. Registre antes de trocar de atendimento ou sair.
+          Você pode recuperar este rascunho nesta aba por até quatro horas após a última alteração. Registrar gera os tickets.
         </p>
         <div id="cart-items" phx-update="stream">
           <div :for={{id, item} <- @streams.cart_items} id={id} class="operations-product">
@@ -860,6 +860,8 @@ defmodule InstantflowWeb.ProcessComponents do
           for={@batch_form}
           id="submit-batch-form"
           phx-submit="submit-batch"
+          phx-change="batch-actor"
+          phx-auto-recover="ignore"
           class="operations-form"
         >
           <.input

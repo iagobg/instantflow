@@ -30,12 +30,13 @@ import {OperationsPrint} from "./operations_print"
 import {WorkflowGraph} from "./workflow_graph"
 import {BoardFocus} from "./board_focus"
 import {BoardReceipt} from "./board_actions"
+import {OrderDraft} from "./order_draft"
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken},
-  hooks: {...colocatedHooks, BoardFocus, BoardReceipt, Collaboration, WorkspaceConnection, WorkflowGraph, OperationsPrint, ProductPicker},
+  hooks: {...colocatedHooks, BoardFocus, BoardReceipt, OrderDraft, Collaboration, WorkspaceConnection, WorkflowGraph, OperationsPrint, ProductPicker},
 })
 
 // Show progress bar on live navigation and form submits

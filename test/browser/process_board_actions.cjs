@@ -1,7 +1,7 @@
 // Node 20+, Playwright Chromium, and scripts/rehearse_process_board.exs with FLOW_BOARD_SCENARIO=actions.
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const assert = require('node:assert/strict')
-const {loadFixture, session, activate, tabTo} = require('./board_rehearsal.cjs')
+const {loadFixture, session, activate, tabTo, interruptReply} = require('./board_rehearsal.cjs')
 
 const fixture = loadFixture('actions')
 const base = 'http://127.0.0.1:' + fixture.port
@@ -14,30 +14,6 @@ const panel = '#board-review-panel'
 const confirm = '#board-review-confirm'
 const reason = '#board-review-reason'
 const cancel = '#board-review-cancel'
-
-// Forward real Phoenix traffic until the armed confirmation is sent. The
-// reviewer loses the response while the other browser observes the committed move.
-async function interruptReply(page) {
-  const loss = {armed: false, interrupted: false, dropped: 0}
-  await page.routeWebSocket(url => url.pathname.endsWith('/live/websocket'), socket => {
-    const server = socket.connectToServer()
-    socket.onMessage(frame => {
-      if (loss.armed && typeof frame === 'string') {
-        const [, , , event, payload] = JSON.parse(frame)
-        if (event === 'event' && payload.event === 'board-confirm') {
-          loss.armed = false
-          loss.interrupted = true
-        }
-      }
-      server.send(frame)
-    })
-    server.onMessage(frame => {
-      if (loss.interrupted) loss.dropped++
-      else socket.send(frame)
-    })
-  })
-  return loss
-}
 
 async function dragToApproval(page) {
   const source = page.locator('[data-board-ticket="' + fixture.ticket + '"][draggable=true]')
@@ -100,7 +76,7 @@ async function staffJourney(browser, errors) {
   const requester = await session(browser, base, fixture.requester, errors, touch)
   const reviewer = await session(browser, base, fixture.reviewer, errors, desktop)
   const other = await session(browser, base, fixture.other_reviewer, errors, desktop)
-  const loss = await interruptReply(reviewer)
+  const loss = await interruptReply(reviewer, 'board-confirm')
   const boards = [requester, reviewer, other]
   await Promise.all(boards.map(async page => {
     await page.goto(staffBoard)

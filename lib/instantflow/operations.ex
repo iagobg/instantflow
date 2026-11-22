@@ -82,6 +82,65 @@ defmodule Instantflow.Operations do
 
   def topic(scope), do: "organization:#{scope.organization_id}:operations"
 
+  @doc "Reconcile an unsent batch against its pinned visit, actor receipt and current catalog."
+  def review_unsent_batch(actor, workflow_id, session_id, pin, resource_id, key, cart) do
+    Tenant.read(
+      actor,
+      fn scope ->
+        {session, version} = resolve_visit!(scope, session_id, workflow_id)
+        permit!(scope, version, "operate")
+
+        unless version.id == pin and session.resource_id == resource_id,
+          do: Repo.rollback(:forbidden)
+
+        Instantflow.WorkflowCatalog.Retirement.require_active!(version.id)
+
+        if Repo.exists?(
+             from r in Receipt,
+               where:
+                 r.organization_id == ^scope.organization_id and
+                   r.actor_id == ^scope.user_id and r.workflow_id == ^workflow_id and
+                   r.operation == "submit_batch" and r.key == ^key
+           ) do
+          :registered
+        else
+          open_session!(session)
+          ids = Enum.map(cart, fn {_, item} -> item.product_id end)
+
+          products =
+            Map.new(
+              Repo.all(
+                from p in Product,
+                  where: p.workflow_id == ^workflow_id and p.active and p.id in ^ids
+              ),
+              &{&1.id, &1}
+            )
+
+          current =
+            for {id, item} <- cart, product = products[item.product_id], into: %{} do
+              {id,
+               %{
+                 item
+                 | name: product.name,
+                   unit_price: product.price,
+                   destination: product.destination,
+                   product_revision: product.revision
+               }}
+            end
+
+          {:ok,
+           %{
+             cart: current,
+             changed?: current != cart,
+             removed: map_size(cart) - map_size(current),
+             resource: session.resource_name
+           }}
+        end
+      end,
+      :unavailable
+    )
+  end
+
   def today(actor),
     do: Tenant.read(actor, &Instantflow.LocalTime.date(organization_timezone!(&1)))
 

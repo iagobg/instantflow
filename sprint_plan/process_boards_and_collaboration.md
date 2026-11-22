@@ -134,6 +134,8 @@ The [baseline and fixture inventory](../docs/evidence/process-boards/journey-bas
 
 ## 8. Observe independent use and hand off pilot work
 
+The unsent-order increment passed a two-session Chromium rehearsal. Reload offered the original operator a price and resource review. After explicit registration, a second session saw the order and the interrupted session recovered its receipt with one registration. A separate LiveView regression checked expiry, scope and changed prices. Human walkthroughs and the Windows/POS-80 print run await participants and equipment. [Order regression](../test/instantflow_web/live/order_draft_live_test.exs) · [Observation guide](../docs/evidence/process-boards/operator-walkthrough.md)
+
 - [ ] Observe an administrator publishing and handing off a first case, two staff coordinating a correction from the board, and a family resolving a stale answer. Ask each person what was saved, who is editing, and what happens next. Record unassisted completion, wrong turns, unintended changes, and time to locate the case. Compare with Milestone 1 wherever the task and fixture match.
 - [ ] For the restaurant pilot, carry the interrupted-order task into Sprint 13. Implement and verify scoped, expiring unsent-order recovery before a shift rehearsal. Restore the draft after reload with fresh authorization and price/resource review, then require explicit registration. Exercise split kitchen tickets, cancelled print dialogs, reprints, and handoff on the actual Windows notebook and USB POS-80. [Pilot workflow](../docs/restaurant-pilot.md) · [Sprint 13 acceptance](sprint_13.md)
 

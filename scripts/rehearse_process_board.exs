@@ -260,10 +260,28 @@ end
 
 fixture =
   case System.get_env("FLOW_BOARD_SCENARIO", "performance") do
-    "performance" -> ProcessBoardRehearsal.performance(f)
-    "keyboard" -> ProcessBoardRehearsal.keyboard(f)
-    "actions" -> ProcessBoardRehearsal.actions(f)
-    _ -> raise "Choose performance, keyboard or actions for FLOW_BOARD_SCENARIO"
+    "order" ->
+      operation = Instantflow.OperationsFixtures.operations_fixture()
+
+      %{
+        scenario: "order",
+        workflow: Instantflow.Operations.default_workflow(operation.actor),
+        organization: operation.actor.organization.slug,
+        email: operation.actor.user.email,
+        visit: Instantflow.OperationsFixtures.open_visit(operation)
+      }
+
+    "performance" ->
+      ProcessBoardRehearsal.performance(f)
+
+    "keyboard" ->
+      ProcessBoardRehearsal.keyboard(f)
+
+    "actions" ->
+      ProcessBoardRehearsal.actions(f)
+
+    _ ->
+      raise "Choose performance, keyboard, actions or order for FLOW_BOARD_SCENARIO"
   end
 
 output = System.fetch_env!("FLOW_CAPTURE_DIR")
