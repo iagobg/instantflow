@@ -252,7 +252,11 @@ defmodule Instantflow.WorkflowRuntime.ParticipantBoards do
       end
 
     archived? = Retirement.retired?(pin.id)
-    actions = if archived?, do: %{}, else: action_hints(scope, pin, page, columns)
+
+    actions =
+      if !archived? && Instantflow.BoardRollout.actions?(),
+        do: action_hints(scope, pin, page, columns),
+        else: %{}
 
     columns =
       Enum.map(columns, fn column ->
@@ -297,7 +301,12 @@ defmodule Instantflow.WorkflowRuntime.ParticipantBoards do
           BoardActions.ordinary_actions(pin, candidates),
         edges != [],
         into: %{} do
-      {id, %{draggable?: Enum.any?(edges, &MapSet.member?(visible, &1["to"]))}}
+      {id,
+       %{
+         draggable?:
+           Instantflow.BoardRollout.drag?() &&
+             Enum.any?(edges, &MapSet.member?(visible, &1["to"]))
+       }}
     end
   end
 

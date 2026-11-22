@@ -129,12 +129,19 @@ defmodule Instantflow.WorkflowRuntime.StageBoards do
 
     archived? = Retirement.retired?(version.id)
 
-    actions = if archived?, do: %{}, else: BoardActions.card_actions(scope, tickets, version)
+    actions =
+      if !archived? && Instantflow.BoardRollout.actions?(),
+        do: BoardActions.card_actions(scope, tickets, version),
+        else: %{}
 
     rows =
       Enum.map(projected.rows, fn row ->
         kind = actions[row.id]
-        Map.merge(row, %{actionable?: kind != nil, draggable?: kind == :transition})
+
+        Map.merge(row, %{
+          actionable?: kind != nil,
+          draggable?: kind == :transition && Instantflow.BoardRollout.drag?()
+        })
       end)
 
     columns =

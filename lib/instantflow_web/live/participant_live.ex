@@ -155,7 +155,8 @@ defmodule InstantflowWeb.ParticipantLive do
 
   def handle_event(event, params, socket)
       when event in ~w(board-targets board-review board-review-change board-refresh-review board-cancel board-confirm board-receipt),
-      do: ParticipantBoardReview.handle(event, params, socket, &load/1)
+      do:
+        InstantflowWeb.BoardRelease.handle(ParticipantBoardReview, event, params, socket, &load/1)
 
   def handle_event("page", %{"page" => page}, socket),
     do: {:noreply, patch_board(socket, Map.put(socket.assigns.filters, "page", page))}
@@ -445,7 +446,7 @@ defmodule InstantflowWeb.ParticipantLive do
         search_form: to_form(%{"query" => query || ""}, as: :find)
       )
 
-    if a.filters["view"] == "list" do
+    if a.filters["view"] == "list" || !Instantflow.BoardRollout.reading?() do
       data =
         ParticipantBoards.list(a.current_scope, a.workflow_id, a.page_key, a.filters)
 
@@ -630,7 +631,7 @@ defmodule InstantflowWeb.ParticipantLive do
       >Processos</.link>
       <div id="participant-connection" phx-hook="Collaboration" phx-update="ignore"></div>
       <%= if is_nil(@record_id) do %>
-        <nav aria-label="Visualização dos meus registros">
+        <nav :if={Instantflow.BoardRollout.reading?()} aria-label="Visualização dos meus registros">
           <.link
             id="participant-board-tab"
             aria-current={if @board, do: "page"}

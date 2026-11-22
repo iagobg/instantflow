@@ -1,5 +1,20 @@
 import Config
 
+for {setting, variable} <- [
+      process_boards: "PROCESS_BOARDS",
+      board_actions: "BOARD_ACTIONS",
+      board_drag: "BOARD_DRAG"
+    ] do
+  enabled =
+    case System.get_env(variable, "true") do
+      "true" -> true
+      "false" -> false
+      _ -> raise "#{variable} must be true or false"
+    end
+
+  config :instantflow, [{setting, enabled}]
+end
+
 broker_socket =
   case System.get_env("PYTHON_BROKER_SOCKET") do
     "" -> nil

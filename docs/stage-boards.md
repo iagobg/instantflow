@@ -7,6 +7,18 @@ request-list board chooser navigates to this same process board; its old mixed-v
 grid has been removed. The selected configured view is carried as a public view key
 in the process URL, without adding another board engine.
 
+## Rollout and rollback
+
+Set these environment variables on every application node and restart the release to apply them. Each accepts `true` or `false` and defaults to `true`.
+
+| Setting | When set to `false` |
+| --- | --- |
+| `BOARD_DRAG` | Cards keep their **Ações** menu. The server returns no drop targets. |
+| `BOARD_ACTIONS` | Boards remain readable. Participants and staff open the ticket detail to act, and drag is disabled. |
+| `PROCESS_BOARDS` | Process and participant entries show the permitted list. A board-only declaration supplies its authorized rows to the list. Existing detail links continue to open. |
+
+To roll out gradually, enable board reading first, card decisions second and drag last. Each switch changes the available interface at startup. Published versions, ticket stages and command receipts stay in the database. The rollback rehearsal confirms a decision, withdraws the controls, then opens its ticket at the same URL and checks its publication and receipt count. [Rollback regression](../test/instantflow_web/live/board_rollout_live_test.exs)
+
 ## Read and version contracts
 
 A board shows exactly one immutable published version. Its selector lists only

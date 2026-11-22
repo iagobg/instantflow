@@ -192,7 +192,13 @@ defmodule InstantflowWeb.ProcessLive do
 
   def handle_event(event, params, socket)
       when event in ~w(board-review board-targets board-review-change board-confirm board-cancel board-refresh-review board-receipt) do
-    InstantflowWeb.ProcessBoardReview.handle(event, params, socket, &load/1)
+    InstantflowWeb.BoardRelease.handle(
+      InstantflowWeb.ProcessBoardReview,
+      event,
+      params,
+      socket,
+      &load/1
+    )
   end
 
   # A record-only landing cannot run the separate service or finance commands.
@@ -1047,10 +1053,15 @@ defmodule InstantflowWeb.ProcessLive do
         discovery
       end
 
-    views = discovery.rows
+    boards? = Instantflow.BoardRollout.reading?()
+
+    views =
+      if boards?, do: discovery.rows, else: InstantflowWeb.BoardRelease.lists(discovery.rows)
 
     selected =
-      select_presentation(views, socket.assigns.record_view, socket.assigns.record_filters)
+      if boards?,
+        do: select_presentation(views, socket.assigns.record_view, socket.assigns.record_filters),
+        else: InstantflowWeb.BoardRelease.select_list(views, socket.assigns.record_view)
 
     result =
       if (ready? and selected) && "records" in socket.assigns.blocks do
@@ -1088,7 +1099,14 @@ defmodule InstantflowWeb.ProcessLive do
         do: result,
         else: Instantflow.WorkflowRuntime.StageBoards.empty()
 
-    presentations = presentations(views, selected, board)
+    presentations =
+      if boards?,
+        do: presentations(views, selected, board),
+        else:
+          Enum.map(
+            views,
+            &Map.merge(&1, %{id: &1.key, selected?: &1.key == selected.key, disambiguate?: false})
+          )
 
     # Ten fixed stream slots bound the rendered stage window. No user-supplied atoms.
     columns =
@@ -1138,7 +1156,8 @@ defmodule InstantflowWeb.ProcessLive do
       record_pages: Map.get(result, :pages, 1),
       record_views: Map.delete(discovery, :rows),
       record_view_options: Enum.map(presentations, &{&1.view_label, &1.key}),
-      show_board_setup?: ready? and socket.assigns.current_scope.role == "admin" and views == [],
+      show_board_setup?:
+        boards? and ready? and socket.assigns.current_scope.role == "admin" and views == [],
       record_stage_options:
         Enum.map(result.stages, fn stage ->
           label = if board.version, do: "#{stage.label} (#{stage.count})", else: stage.label
