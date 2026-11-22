@@ -44,7 +44,7 @@ defmodule Instantflow.WorkflowCatalog.DiagnosticsTest do
 
     pure =
       ~w(definition diagnostics calculation_contract capabilities interface interchange schema
-         view_contract authoring assignment_authoring budget_authoring document_authoring
+         view_contract authoring actor_selectors assignment_authoring budget_authoring document_authoring
          guard_authoring handoff_authoring view_authoring)
 
     for file <- pure do

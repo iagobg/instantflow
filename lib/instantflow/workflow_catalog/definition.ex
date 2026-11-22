@@ -326,7 +326,7 @@ defmodule Instantflow.WorkflowCatalog.Definition do
 
   @doc false
   def valid_actor?(a, roles, d) do
-    a["role"] in roles and
+    a["role"] in roles and a["scope"] in @scopes and
       (a["scope"] == "participant" or not Map.has_key?(a, "relationship")) and
       case a["scope"] do
         "participant" ->

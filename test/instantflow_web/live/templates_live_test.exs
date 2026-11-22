@@ -541,6 +541,8 @@ defmodule InstantflowWeb.TemplatesLiveTest do
     |> form("#authoring-picker", picker: %{collection: "access", section: "request"})
     |> render_submit()
 
+    editor |> form("#template-item-form", item: %{scope: "participant"}) |> render_change()
+
     editor
     |> form("#template-item-form",
       item: %{

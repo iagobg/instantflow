@@ -1,6 +1,7 @@
 defmodule Instantflow.WorkflowCatalog.Authoring do
   @moduledoc "Fixed, typed authoring controls over the declarative contract. No dynamic atoms or executable code."
   alias Instantflow.WorkflowCatalog.{
+    ActorSelectors,
     AssignmentAuthoring,
     BudgetAuthoring,
     Definition,
@@ -97,7 +98,7 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
         for(
           a <- item["actors"] || [],
           a["scope"] == "workflow_department",
-          do: "#{a["role"]}:#{a["department_binding"]}"
+          do: ActorSelectors.department_value(a)
         ),
       required_fields: item["required_fields"] || [],
       require_reason: item["require_reason"] || false,
@@ -122,7 +123,12 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
     Ecto.Changeset.change({data, @types})
   end
 
-  def change(definition, collection, parent, original_key, params)
+  def change(definition, collection, parent, original_key, params) do
+    with {:ok, result, _key} <- change_item(definition, collection, parent, original_key, params),
+         do: {:ok, result}
+  end
+
+  def change_item(definition, collection, parent, original_key, params)
       when collection in @collections do
     params =
       Map.new(params, fn {key, value} ->
@@ -133,7 +139,7 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
     old = Enum.find(current, &(identity(&1, collection) == original_key)) || %{}
     # Editing metadata must preserve policies omitted by older or partial forms.
     source =
-      if collection in ~w(transitions bindings fields sections views),
+      if collection in ~w(transitions bindings fields sections views access),
         do: form(old, definition),
         else: form()
 
@@ -184,7 +190,7 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
               true -> result
             end
 
-          with :ok <- validate_edit(collection, old, item, result), do: {:ok, result}
+          with :ok <- validate_edit(collection, old, item, result), do: {:ok, result, identity}
       end
     else
       {:error, changeset}
@@ -193,7 +199,7 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
     _ -> {:error, :invalid_control}
   end
 
-  def change(_, _, _, _, _), do: {:error, :invalid_control}
+  def change_item(_, _, _, _, _), do: {:error, :invalid_control}
 
   defp enable(d, capability), do: Map.update!(d, "capabilities", &Enum.uniq(&1 ++ [capability]))
 
@@ -220,6 +226,19 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
           :ok
       end
     end
+  end
+
+  defp validate_edit("access", old, item, definition) do
+    actor_fields = ~w(role scope department_binding assignment_key relationship)
+    roles = Enum.map(definition["role_requirements"], & &1["key"])
+
+    if Map.take(old, actor_fields) == Map.take(item, actor_fields) or
+         Definition.valid_actor?(item, roles, definition),
+       do: :ok,
+       else:
+         {:error,
+          {:invalid_definition,
+           ["Selecione um papel e uma referência válidos para o escopo da permissão."]}}
   end
 
   defp validate_edit("sections", old, section, d),
@@ -430,10 +449,17 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
     }
 
     case v.scope do
-      "participant" -> Map.put(item, "relationship", v.relationship)
-      "workflow_department" -> Map.put(item, "department_binding", v.department_binding)
-      "assigned_user" -> Map.put(item, "assignment_key", v.assignment_key)
-      _ -> item
+      "participant" ->
+        Map.put(item, "relationship", v.relationship)
+
+      "workflow_department" ->
+        Map.merge(item, ActorSelectors.fixed_department(v.role, v.department_binding))
+
+      "assigned_user" ->
+        Map.put(item, "assignment_key", v.assignment_key)
+
+      _ ->
+        item
     end
   end
 
@@ -442,20 +468,20 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
   defp build("views", values, old, _), do: ViewAuthoring.build(values, old)
 
   defp build("transitions", v, old, d) do
-    fixed =
-      Enum.map(v.fixed_department_actors, fn value ->
-        [role, department] = String.split(value, ":", parts: 2)
-        %{"role" => role, "scope" => "workflow_department", "department_binding" => department}
-      end)
-
-    actors =
+    selected =
       Enum.map(v.requester_roles, &%{"role" => &1, "scope" => "requester"}) ++
         Enum.map(v.department_roles, &%{"role" => &1, "scope" => "assigned_department"}) ++
-        fixed ++
-        Enum.filter(
-          old["actors"] || [],
-          &(&1["scope"] in ~w(assigned_user participant))
+        Enum.map(
+          v.fixed_department_actors,
+          &ActorSelectors.department_actor!(&1, ["workflow_department"])
         )
+
+    actors =
+      ActorSelectors.replace_selected(
+        old["actors"] || [],
+        selected,
+        ~w(requester assigned_department workflow_department)
+      )
 
     item =
       Map.merge(base(v), %{

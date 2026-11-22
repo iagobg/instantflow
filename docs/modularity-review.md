@@ -99,4 +99,16 @@ The school examples exercise combinations of reusable rules. The strongest case 
 
 The shared editor still owns draft selection, pending changes, conflicts and publication. Each feature editor reads and writes its part of the portable definition. Runtime authorization and execution stay in their existing owners. Adding a process with a different combination of these features requires configuration through the builder.
 
-The next extraction candidate is actor selection. Section access, transition permissions and assignment managers each choose roles and scopes, but accept different kinds of actors. Share the role and department option construction when extending those controls, while keeping the allowed scopes and validation explicit at each use. A second opportunity is discoverability in the admin interface. Today the admin assembles the pieces across sections, transitions and views. A guided setup that reuses those editors could reduce navigation for frequently repeated combinations. The school browser rehearsals verify that those combinations work. Observation of an unaided administrator would establish which steps actually need guidance.
+### Shared role and department selectors
+
+`ActorSelectors` builds choices from the process’s declared roles and department bindings. Assignment, section access and approval editors use `ActorSelectorComponents` to present those choices. A fixed department follows its published binding. An assigned department follows the ticket as it moves. The approving person must hold the selected role in the applicable department.
+
+| Editor | What the selection controls |
+| --- | --- |
+| Assignment | Which role can appoint a person, and which role and department make someone eligible for appointment. Reading the section depends on its access rules. |
+| Section access | Who can read, and at which stages they can edit. A participant rule selects a verified relationship. A named-assignee rule selects the section that records the appointment. |
+| Approval | Who can take a transition. The destination department is a separate routing choice. The editor displays and preserves existing participant and named-assignee approval rules when department permissions are edited. |
+
+In the school rehearsal, all four workflows retained their access rules after an administrator saved and republished them through the selectors. A second field trip publication moved final approval to the safety role in Coordenação. Direção still recorded the safety evidence. The Coordenação approver could act only after an affirmative confirmation, and had read-only access to that evidence. Approval posted the reserved amount once.
+
+Discoverability remains an opportunity in the admin interface. Today the admin assembles the pieces across sections, transitions and views. A guided setup that reuses those editors could reduce navigation for frequently repeated combinations. Observation of an unaided administrator would establish which steps need guidance.

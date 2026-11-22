@@ -2,22 +2,14 @@ defmodule InstantflowWeb.AssignmentAuthoringComponents do
   @moduledoc "Section assignment controls in the process builder."
   use InstantflowWeb, :html
 
+  alias InstantflowWeb.ActorSelectorComponents
+
   attr :form, :any, required: true
-  attr :roles, :list, required: true
-  attr :departments, :list, required: true
+  attr :choices, :map, required: true
   attr :stages, :list, required: true
   attr :custom_managers, :boolean, required: true
-  attr :fixed_department_options, :list, required: true
 
   def section(assigns) do
-    assigned_department =
-      Enum.map(assigns.roles, fn {label, key} ->
-        {"#{label} · Departamento atribuído ao registro", key <> ":"}
-      end)
-
-    assigns =
-      assign(assigns, :manager_options, assigns.fixed_department_options ++ assigned_department)
-
     ~H"""
     <fieldset id="section-assignment">
       <legend>Responsável por registro</legend>
@@ -27,31 +19,31 @@ defmodule InstantflowWeb.AssignmentAuthoringComponents do
         label="Escolher uma pessoa responsável em cada registro"
       />
       <div :if={@form[:assignment_enabled].value in [true, "true"]} id="section-assignment-settings">
-        <.input
+        <ActorSelectorComponents.selector
           field={@form[:assignment_managers]}
-          type="select"
           multiple
           required={!@custom_managers}
           label="Quem pode atribuir ou substituir a pessoa"
-          options={@manager_options}
+          choices={@choices}
+          source={:managers}
         />
         <p :if={@custom_managers}>
           As regras adicionais de atribuição deste modelo são mantidas ao editar os departamentos.
         </p>
-        <.input
+        <ActorSelectorComponents.selector
           field={@form[:assignee_role]}
-          type="select"
           label="Papel da pessoa elegível"
           prompt="Selecione um papel"
-          options={@roles}
+          choices={@choices}
+          source={:roles}
           required
         />
-        <.input
+        <ActorSelectorComponents.selector
           field={@form[:assignee_department]}
-          type="select"
           label="Departamento da pessoa elegível"
           prompt="Selecione um departamento"
-          options={@departments}
+          choices={@choices}
+          source={:departments}
           required
         />
         <.input

@@ -5,6 +5,7 @@ defmodule InstantflowWeb.TemplateLive do
   alias Instantflow.{Identity, WorkflowCatalog, WorkflowCatalog.Templates, WorkflowRuntime}
 
   alias Instantflow.WorkflowCatalog.{
+    ActorSelectors,
     AssignmentAuthoring,
     Authoring,
     Definition,
@@ -16,7 +17,13 @@ defmodule InstantflowWeb.TemplateLive do
     Workspaces
   }
 
-  alias InstantflowWeb.{HandoffPanel, ProcessRoutes, PublicationDiagnostics, TemplatesLive}
+  alias InstantflowWeb.{
+    ActorSelectorComponents,
+    HandoffPanel,
+    ProcessRoutes,
+    PublicationDiagnostics,
+    TemplatesLive
+  }
 
   @labels %{
     "stages" => "Etapa",
@@ -311,15 +318,8 @@ defmodule InstantflowWeb.TemplateLive do
           )
       )
 
-    case Authoring.change(a.draft.definition, a.collection, a.parent, a.original, p) do
-      {:ok, definition} ->
-        key =
-          case a.collection do
-            "access" -> p["role"] <> ":" <> p["scope"]
-            "actions" -> p["type"] <> ":" <> p["behavior"]
-            _ -> p["key"]
-          end
-
+    case Authoring.change_item(a.draft.definition, a.collection, a.parent, a.original, p) do
+      {:ok, definition, key} ->
         persist(socket, definition, a.draft.bindings, key)
 
       {:error, reason} ->
@@ -838,7 +838,6 @@ defmodule InstantflowWeb.TemplateLive do
 
   defp load(socket, review) do
     d = review.draft.definition
-    department_bindings = Enum.filter(d["bindings"], &(&1["type"] == "department"))
     fields = Definition.fields(d)
 
     socket
@@ -870,13 +869,7 @@ defmodule InstantflowWeb.TemplateLive do
           binding["type"] == "budget",
           do: {binding["label"], binding["key"]}
         ),
-      department_bindings: Enum.map(department_bindings, &{&1["label"], &1["key"]}),
-      fixed_department_options:
-        for(
-          role <- d["role_requirements"],
-          dep <- department_bindings,
-          do: {"#{role["label"]} · #{dep["label"]}", "#{role["key"]}:#{dep["key"]}"}
-        ),
+      actor_options: ActorSelectors.options(d),
       amount_options:
         for(
           {ref, %{"type" => "money", "currency" => "BRL"} = field} <- fields,
@@ -894,7 +887,6 @@ defmodule InstantflowWeb.TemplateLive do
       metadata_form: to_form(Map.take(d, ~w(name description template_version)), as: :metadata),
       mapping_form: to_form(%{}, as: :mapping),
       advanced_form: to_form(%{"json" => Interchange.encode(d)}, as: :advanced),
-      role_options: Enum.map(d["role_requirements"], &{&1["label"], &1["key"]}),
       stage_options: Enum.map(d["stages"], &{&1["label"], &1["key"]}),
       view_fields: ViewAuthoring.field_options(fields),
       field_options:
@@ -1100,7 +1092,7 @@ defmodule InstantflowWeb.TemplateLive do
     assign(socket,
       collection: c,
       collection_label: @labels[c],
-      original_view: if(c == "views", do: item, else: %{}),
+      selected_item: item,
       custom_assignment_managers: AssignmentAuthoring.custom_managers?(item),
       parent: p,
       original: key,
@@ -1661,7 +1653,8 @@ defmodule InstantflowWeb.TemplateLive do
           </.form>
           <h3>{if @original, do: "Editar", else: "Adicionar"} {@collection_label}</h3>
           <p id="selected-item">
-            {@collection_label} {if @parent, do: "· #{@parent}"} {if @original, do: "· #{@original}"}
+            {@collection_label} {if @parent not in [nil, ""], do: "· #{@parent}"} {if @original,
+              do: "· #{@original}"}
           </p>
           <.form for={@item_form} id="template-item-form" phx-submit="save-item" phx-change="dirty">
             <div class="template-grid">
@@ -1727,7 +1720,7 @@ defmodule InstantflowWeb.TemplateLive do
                   type="select"
                   multiple
                   label="Papéis autorizados a liberar"
-                  options={@role_options}
+                  options={@actor_options.roles}
                 />
                 <.input
                   field={@item_form[:department_binding]}
@@ -1756,14 +1749,14 @@ defmodule InstantflowWeb.TemplateLive do
                   type="select"
                   multiple
                   label="Papéis elegíveis para o relacionamento (sem conceder acesso)"
-                  options={@role_options}
+                  options={@actor_options.roles}
                 />
                 <.input
                   field={@item_form[:manager_roles]}
                   type="select"
                   multiple
                   label="Papéis que verificam o relacionamento"
-                  options={@role_options}
+                  options={@actor_options.roles}
                 />
                 <.input
                   field={@item_form[:department_binding]}
@@ -1781,9 +1774,7 @@ defmodule InstantflowWeb.TemplateLive do
               <InstantflowWeb.AssignmentAuthoringComponents.section
                 :if={@collection == "sections"}
                 form={@item_form}
-                roles={@role_options}
-                departments={@department_bindings}
-                fixed_department_options={@fixed_department_options}
+                choices={@actor_options}
                 custom_managers={@custom_assignment_managers}
                 stages={@stage_options}
               />
@@ -1821,75 +1812,26 @@ defmodule InstantflowWeb.TemplateLive do
                 <InstantflowWeb.DocumentAuthoringComponents.review
                   form={@item_form}
                   assignment_options={@assignment_options}
-                  role_options={@role_options}
-                  department_bindings={@department_bindings}
+                  role_options={@actor_options.roles}
+                  department_bindings={@actor_options.departments}
                 />
               </div>
-              <div :if={@collection == "access"}>
-                <.input field={@item_form[:role]} type="select" label="Papel" options={@role_options} /><.input
-                  field={@item_form[:scope]}
-                  type="select"
-                  label="Escopo"
-                  options={[
-                    {"Próprio solicitante", "requester"},
-                    {"Departamento atribuído", "assigned_department"},
-                    {"Responsável verificado", "guardian"},
-                    {"Participante verificado", "participant"},
-                    {"Pessoa atribuída", "assigned_user"},
-                    {"Departamento fixo do fluxo", "workflow_department"}
-                  ]}
-                /><.input field={@item_form[:read]} type="checkbox" label="Pode ler a seção" /><.input
-                  field={@item_form[:edit_stages]}
-                  type="select"
-                  multiple
-                  label="Etapas que permitem edição"
-                  options={@stage_options}
-                />
-              </div>
-              <.input
-                :if={@collection == "access" && @item_form[:scope].value == "assigned_user"}
-                field={@item_form[:assignment_key]}
-                type="select"
-                label="Seção que define a pessoa atribuída"
-                options={@assignment_options}
-                prompt="Selecione uma atribuição"
-                required
-              />
-              <p :if={
-                @collection == "access" && @item_form[:scope].value == "assigned_user" &&
-                  @assignment_options == []
-              }>
-                Configure primeiro uma seção com responsável por registro.
-              </p>
-              <.input
+              <ActorSelectorComponents.section_access
                 :if={@collection == "access"}
-                field={@item_form[:relationship]}
-                label="Chave do relacionamento (escopo participante)"
-              />
-              <.input
-                :if={@collection in ["access", "transitions"]}
-                field={@item_form[:department_binding]}
-                type="select"
-                label={
-                  if @collection == "transitions",
-                    do: "Departamento responsável após a transição",
-                    else: "Departamento do escopo fixo"
-                }
-                options={@department_bindings}
-                prompt={
-                  if @collection == "transitions",
-                    do: "Manter o departamento atual",
-                    else: "Não se aplica"
-                }
+                form={@item_form}
+                choices={@actor_options}
+                assignments={@assignment_options}
+                relationships={@relationship_options}
+                stages={@stage_options}
               />
               <InstantflowWeb.ViewAuthoringComponents.settings
                 :if={@collection == "views"}
                 form={@item_form}
                 fields={@field_options}
                 view_fields={@view_fields}
-                roles={@role_options}
+                roles={@actor_options.roles}
                 assignments={@assignment_options}
-                original={@original_view}
+                original={@selected_item}
                 locked={@draft.published_version_id != nil || @conflict != nil}
               />
               <div :if={@collection == "actions"}>
@@ -1936,24 +1878,20 @@ defmodule InstantflowWeb.TemplateLive do
                     {"Cancelar", "cancellation"},
                     {"Reabrir", "reopening"}
                   ]}
-                /><.input
-                  field={@item_form[:requester_roles]}
-                  type="select"
-                  multiple
-                  label="Papéis do próprio solicitante"
-                  options={@role_options}
-                /><.input
-                  field={@item_form[:department_roles]}
-                  type="select"
-                  multiple
-                  label="Papéis no departamento atribuído"
-                  options={@role_options}
-                /><.input
-                  field={@item_form[:fixed_department_actors]}
-                  type="select"
-                  multiple
-                  label="Papéis autorizados em um departamento fixo"
-                  options={@fixed_department_options}
+                />
+                <ActorSelectorComponents.transition_permissions
+                  form={@item_form}
+                  choices={@actor_options}
+                  actors={@selected_item["actors"] || []}
+                  relationships={@relationship_options}
+                  assignments={@assignment_options}
+                />
+                <ActorSelectorComponents.selector
+                  field={@item_form[:department_binding]}
+                  choices={@actor_options}
+                  source={:departments}
+                  label="Departamento responsável após a transição"
+                  prompt="Manter o departamento atual"
                 /><.input
                   field={@item_form[:required_fields]}
                   type="select"
@@ -2089,7 +2027,7 @@ defmodule InstantflowWeb.TemplateLive do
           interface_page_form={@interface_page_form}
           interface_pages={@interface_pages}
           participant_audience_options={@participant_audience_options}
-          role_options={@role_options}
+          role_options={@actor_options.roles}
           transition_options={@transition_options}
           workspace_form={@workspace_form}
         />
@@ -2112,7 +2050,7 @@ defmodule InstantflowWeb.TemplateLive do
             draft={@draft}
             preview={@preview}
             preview_form={@preview_form}
-            role_options={@role_options}
+            role_options={@actor_options.roles}
             stage_options={@stage_options}
           />
           <h3>Comparação com a versão de origem</h3><div id="template-diff" phx-update="stream">

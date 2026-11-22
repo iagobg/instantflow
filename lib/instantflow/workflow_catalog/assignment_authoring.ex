@@ -1,6 +1,8 @@
 defmodule Instantflow.WorkflowCatalog.AssignmentAuthoring do
   @moduledoc "Authoring for named section assignments and access limited to the assignee."
-  alias Instantflow.WorkflowCatalog.Definition
+  alias Instantflow.WorkflowCatalog.{ActorSelectors, Definition}
+
+  @manager_scopes ~w(workflow_department assigned_department)
 
   def types do
     %{
@@ -24,7 +26,11 @@ defmodule Instantflow.WorkflowCatalog.AssignmentAuthoring do
       assignee_department: assignment["department_binding"],
       assignment_stages: assignment["stages"] || [],
       assignment_managers:
-        for(actor <- assignment["managers"] || [], key = manager_key(actor), do: key),
+        for(
+          actor <- assignment["managers"] || [],
+          key = ActorSelectors.department_value(actor),
+          do: key
+        ),
       assignee_only: private_access != nil,
       assignee_edit_stages: (private_access && private_access["edit_stages"]) || []
     }
@@ -42,7 +48,10 @@ defmodule Instantflow.WorkflowCatalog.AssignmentAuthoring do
   end
 
   def custom_managers?(section) do
-    Enum.any?(get_in(section, ["assignment", "managers"]) || [], &is_nil(manager_key(&1)))
+    Enum.any?(
+      get_in(section, ["assignment", "managers"]) || [],
+      &is_nil(ActorSelectors.department_value(&1))
+    )
   end
 
   def apply_to(section, v, old_assignment) do
@@ -82,11 +91,7 @@ defmodule Instantflow.WorkflowCatalog.AssignmentAuthoring do
     roles = Enum.map(d["role_requirements"], & &1["key"])
     stages = Enum.map(d["stages"], & &1["key"])
 
-    assignee = %{
-      "scope" => "workflow_department",
-      "role" => spec["role"],
-      "department_binding" => spec["department_binding"]
-    }
+    assignee = ActorSelectors.fixed_department(spec["role"], spec["department_binding"])
 
     private_access = private_assignee_access(section)
 
@@ -131,39 +136,8 @@ defmodule Instantflow.WorkflowCatalog.AssignmentAuthoring do
 
   defp private_assignee_access(_), do: nil
 
-  defp manager_key(%{
-         "scope" => "workflow_department",
-         "role" => role,
-         "department_binding" => dep
-       }),
-       do: "#{role}:#{dep}"
-
-  defp manager_key(%{"scope" => "assigned_department", "role" => role}), do: "#{role}:"
-  defp manager_key(_), do: nil
-
   defp assignment_managers(previous, keys) do
-    # Keep unrepresented imported actors and stable order for untouched declarations.
-    kept =
-      Enum.filter(previous["managers"] || [], fn actor ->
-        key = manager_key(actor)
-        is_nil(key) or key in keys
-      end)
-
-    added =
-      for key <- keys -- Enum.map(kept, &manager_key/1) do
-        case String.split(key, ":", parts: 2) do
-          [role, ""] ->
-            %{"role" => role, "scope" => "assigned_department"}
-
-          [role, department] ->
-            %{
-              "role" => role,
-              "scope" => "workflow_department",
-              "department_binding" => department
-            }
-        end
-      end
-
-    kept ++ added
+    selected = Enum.map(keys, &ActorSelectors.department_actor!(&1, @manager_scopes))
+    ActorSelectors.replace_selected(previous["managers"] || [], selected, @manager_scopes)
   end
 end
