@@ -109,10 +109,10 @@ In the D03 rehearsal, case #2 (**Livros**) moved from **Aprovação da área** t
 
 ## Published flow (D02)
 
-1. From the process, select **Ver fluxo publicado**. The heading identifies the version number, publication and context of the latest version. The overview follows new publications and preserves the selected highlight filter.
-2. Select a stage under **Destacar conexões da etapa** to inspect its incoming and outgoing paths. The diagram scrolls independently. **Lista de etapas e conexões** gives full names, destinations and initial/final markers in text.
+1. From the process, select **Fluxo do Processo**. The heading shows the version and publication date. Open **Detalhes da publicação** for its context. The overview follows new publications and preserves the selected highlight filter.
+2. On a wide screen, the map opens with the whole workflow in view. On a phone, **Etapas** opens a readable list. Choose **Mapa** to see how the stages connect. Select a stage in either view or under **Inspecionar etapa** to inspect it. The inspector names each incoming and outgoing connection. Select a neighboring stage there to follow the route. **Lista de etapas e conexões** gives full names, destinations and initial/final markers in text.
 3. Open a case and select **Ver fluxo desta versão**. This opens the version pinned to the case, even if there is a newer publication or an edited draft. The diagram and list identify its current stage. When another user makes a transition or correction, the runtime’s existing invalidation mechanism updates that indication.
-4. Use **Voltar ao registro** or **Voltar aos casos**. Administrators also have a **Modelos de fluxo** link. Staff can inspect the flow with read access.
+4. Use **Voltar ao registro** or **Voltar aos casos**. Administrators can open the flow models from **Detalhes da publicação**. Staff can inspect the flow with read access.
 
 The routes are `/o/horizonte/processos/ID/fluxo` and `/o/horizonte/processos/ID/registros/CASO/fluxo`. The overview resolves the current publication and the case resolves its own version pin. Neither accepts an arbitrary version ID. The page identifies historical and archived versions.
 
@@ -150,7 +150,7 @@ Tests in `test/instantflow/demo` cover rejected destinations, invalid passwords,
 
 **Lista**, **Quadro de Acompanhamento**, **Atribuições** and **Fluxo do Processo** appear above the records. **Calendário** appears when configured. **Iniciar registro** is a separate action. Return links from records and flows preserve the originating view, filters, publication and pagination.
 
-In the flow, **Visão geral** returns to the start of the diagram. **Voltar à etapa atual** appears on a record’s flow. Inspecting another stage leaves the record at its current stage. The text view includes all connections, including correction paths.
+In the flow, **Limpar seleção** clears the selection and fits the full diagram. **Ajustar à tela** fits the diagram while keeping the inspected stage and its connections available. **Voltar à etapa atual** appears on a record’s flow. Inspecting another stage leaves the record at its current stage. The text view includes all connections, including correction paths.
 
 **Próxima ação** takes the user to the confirmation controls. Drafts and conflicts link to their forms. Compare values before reapplying or discarding a draft. Reapplying keeps the whole draft without an automatic field-by-field merge. Reconnecting neither saves nor repeats an action. Closing a tab discards these record drafts.
 

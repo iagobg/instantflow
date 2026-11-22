@@ -44,6 +44,11 @@ defmodule InstantflowWeb.StageBoardLiveTest do
     assert has_element?(board, "#board-filter-details #apply-board-filters[type=submit]")
     assert has_element?(board, "#board-version[data-version-id='#{f.version.id}']")
     assert has_element?(board, "#board-count-draft", "10 exibidos de 32")
+    assert has_element?(board, "#board-count-draft [aria-hidden=true]", "10 de 32")
+    refute has_element?(board, "#board-count-review [aria-hidden=true]")
+    assert has_element?(board, "#board-column-draft .board-stage-count[aria-hidden=true]", "32")
+    assert has_element?(board, "#board-column-draft[data-stage-tone]")
+
     assert has_element?(board, "#board-count-review", "1 exibidos de 1")
     assert has_element?(board, "#board-empty-approved")
     assert has_element?(board, "#board-column-review #open-process-record-#{early}")

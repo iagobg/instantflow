@@ -1,6 +1,6 @@
 defmodule InstantflowWeb.ParticipantBoardComponents do
   use InstantflowWeb, :html
-  alias InstantflowWeb.RecordNavigation
+  alias InstantflowWeb.{RecordNavigation, StageBoardComponents}
 
   def filters(params) do
     result = RecordNavigation.filters(params)
@@ -112,27 +112,44 @@ defmodule InstantflowWeb.ParticipantBoardComponents do
         stale?={@review_stale?}
         notice={@review_notice}
       />
-      <div class="stage-board-scroll" id="stage-board-scroll">
+      <div
+        class="stage-board-scroll"
+        id="stage-board-scroll"
+        role="region"
+        tabindex={if length(@board.visible_stages) > 1, do: "0"}
+        aria-label="Colunas do quadro"
+      >
         <div id="stage-board-columns" class="stage-board-columns" phx-update="stream">
           <section
             :for={{dom_id, column} <- @columns}
             id={dom_id}
             class="stage-board-column"
+            data-stage-tone={if @board.stages != [], do: StageBoardComponents.stage_tone(column.id)}
+            aria-labelledby={"participant-column-heading-#{column.id}"}
             data-board-stage={if @board.stages != [], do: column.id}
           >
-            <h3 tabindex="-1" id={"participant-column-heading-#{column.id}"}>
-              {column.label} ({column.total})
-            </h3>
-            <article
-              :for={id <- column.ids}
-              id={"participant-card-#{id}"}
-              class="stage-board-card"
-              data-board-ticket={if @board.actions[id], do: id}
-              draggable={if @board.actions[id] && @board.actions[id].draggable?, do: "true"}
-            >
-              <h4>
-                <.link
-                  id={"participant-open-#{id}"}
+            <header class="board-stage-header">
+              <div class="board-stage-title">
+                <h3 tabindex="-1" id={"participant-column-heading-#{column.id}"}>
+                  {column.label}<span class="sr-only"> ({column.total})</span>
+                </h3>
+                <span class="board-stage-count" aria-hidden="true">{column.total}</span>
+              </div>
+            </header>
+            <div class="board-card-stack">
+              <article
+                :for={id <- column.ids}
+                id={"participant-card-#{id}"}
+                class="stage-board-card"
+                data-board-ticket={if @board.actions[id], do: id}
+                draggable={if @board.actions[id] && @board.actions[id].draggable?, do: "true"}
+              >
+                <StageBoardComponents.card_heading
+                  heading="h4"
+                  link_id={"participant-open-#{id}"}
+                  ticket_id={id}
+                  title={@board.label}
+                  actionable?={@board.actions[id] != nil}
                   navigate={
                     path(
                       @scope,
@@ -142,18 +159,9 @@ defmodule InstantflowWeb.ParticipantBoardComponents do
                       id
                     )
                   }
-                >{@board.label} · #{id}</.link>
-              </h4>
-              <button
-                :if={@board.actions[id]}
-                id={"board-action-#{id}"}
-                class="btn"
-                phx-click="board-review"
-                phx-value-id={id}
-                aria-label={"Ações do registro #{id}"}
-                aria-controls="board-review-panel"
-              >Ações</button>
-            </article>
+                />
+              </article>
+            </div>
             <nav :if={column.pages > 1} aria-label={"Registros em " <> column.label}>
               <.link
                 :if={column.page > 1}

@@ -34,6 +34,10 @@ async function probe(browser) {
         await page.locator(connected).waitFor()
         if (surface === 'board') await page.locator(card).waitFor({state: 'attached'})
         const key = [device, theme, surface].join('-')
+        if (label === 'after' && surface === 'board') {
+          const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth)
+          assert.ok(pageWidth <= width, key + ' scrolls the whole page to ' + pageWidth + 'px')
+        }
         positions[key] = await page.evaluate(() => {
           const top = selector => {
             const element = document.querySelector(selector)

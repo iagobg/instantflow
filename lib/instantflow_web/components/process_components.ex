@@ -3,6 +3,7 @@ defmodule InstantflowWeb.ProcessComponents do
   use InstantflowWeb, :html
   import InstantflowWeb.ProcessRoutes
   import InstantflowWeb.PaginationControls
+  alias InstantflowWeb.StageBoardComponents
   alias Instantflow.Operations
 
   def finance_setup_block(assigns) do
@@ -142,93 +143,99 @@ defmodule InstantflowWeb.ProcessComponents do
       <p :if={!@records_loading? && @record_view_options == []} id="process-record-views-empty">
         Este processo ainda não tem uma visualização de registros configurada.
       </p>
-      <.form
-        :if={@record_view_options != []}
-        for={@record_form}
-        id="process-record-filters"
-        phx-submit="record-filters"
-        class={if @record_view_type == "board", do: "board-filter-form", else: "operations-form"}
-      >
-        <input type="hidden" name="record_filter[view]" value={@record_view} />
-        <%= if @record_view_type == "board" do %>
-          <.input
-            :if={
-              @stage_board.version_total > 1 or
-                (is_nil(@stage_board.version) and @stage_board.version_options != [])
-            }
-            field={@record_form[:version_id]}
-            type="select"
-            label={"Publicação do quadro (#{@stage_board.version_total} disponíveis)"}
-            options={Enum.map(@stage_board.version_options, &{"Versão #{&1.number}", &1.id})}
-          />
-          <input
-            :if={@stage_board.version_total == 1 and not is_nil(@stage_board.version)}
-            type="hidden"
-            name="record_filter[version_id]"
-            value={@stage_board.version && @stage_board.version.id}
-          />
-          <nav
-            :if={@stage_board.version_pages > 1}
-            id="board-version-pages"
-            aria-label="Páginas de versões"
-          >
-            <button
-              id="board-versions-previous"
-              type="button"
-              class="btn"
-              phx-click="board-versions-page"
-              phx-value-page={@stage_board.version_page - 1}
-              disabled={@stage_board.version_page <= 1}
-            >Versões anteriores nesta lista</button>
-            <span>Página {@stage_board.version_page} de {@stage_board.version_pages} · {@stage_board.version_total} versões autorizadas</span>
-            <button
-              id="board-versions-next"
-              type="button"
-              class="btn"
-              phx-click="board-versions-page"
-              phx-value-page={@stage_board.version_page + 1}
-              disabled={@stage_board.version_page >= @stage_board.version_pages}
-            >Mais versões históricas</button>
-          </nav>
-          <div id="board-stage-picker">
+      <div class={@record_view_type == "board" && "board-tools"}>
+        <.form
+          :if={@record_view_options != []}
+          for={@record_form}
+          id="process-record-filters"
+          phx-submit="record-filters"
+          class={if @record_view_type == "board", do: "board-filter-form", else: "operations-form"}
+        >
+          <input type="hidden" name="record_filter[view]" value={@record_view} />
+          <%= if @record_view_type == "board" do %>
+            <.input
+              :if={
+                @stage_board.version_total > 1 or
+                  (is_nil(@stage_board.version) and @stage_board.version_options != [])
+              }
+              field={@record_form[:version_id]}
+              type="select"
+              label={"Publicação do quadro (#{@stage_board.version_total} disponíveis)"}
+              options={Enum.map(@stage_board.version_options, &{"Versão #{&1.number}", &1.id})}
+            />
+            <input
+              :if={@stage_board.version_total == 1 and not is_nil(@stage_board.version)}
+              type="hidden"
+              name="record_filter[version_id]"
+              value={@stage_board.version && @stage_board.version.id}
+            />
+            <nav
+              :if={@stage_board.version_pages > 1}
+              id="board-version-pages"
+              aria-label="Páginas de versões"
+            >
+              <button
+                id="board-versions-previous"
+                type="button"
+                class="btn"
+                phx-click="board-versions-page"
+                phx-value-page={@stage_board.version_page - 1}
+                disabled={@stage_board.version_page <= 1}
+              >Versões anteriores nesta lista</button>
+              <span>Página {@stage_board.version_page} de {@stage_board.version_pages} · {@stage_board.version_total} versões autorizadas</span>
+              <button
+                id="board-versions-next"
+                type="button"
+                class="btn"
+                phx-click="board-versions-page"
+                phx-value-page={@stage_board.version_page + 1}
+                disabled={@stage_board.version_page >= @stage_board.version_pages}
+              >Mais versões históricas</button>
+            </nav>
+            <div id="board-stage-picker">
+              <.input
+                field={@record_form[:stage]}
+                type="select"
+                label="Ir para etapa"
+                options={@record_stage_options}
+                prompt="Todas as etapas"
+              />
+              <button id="filter-process-records" class="btn" type="submit">Exibir</button>
+            </div>
+            <details id="board-filter-details" phx-mounted={JS.ignore_attributes("open")}>
+              <summary>
+                <.icon name="hero-adjustments-horizontal" />
+                Filtros<span class="sr-only"> desta publicação</span><span :if={
+                  @active_filter_count > 0
+                }> · filtros ativos ({@active_filter_count})</span>
+              </summary>
+              <div class="board-filter-fields">
+                <.input field={@record_form[:query]} label="Buscar nesta publicação" />
+                <.record_secondary_filters {assigns} />
+                <button id="apply-board-filters" class="btn" type="submit">Aplicar filtros</button>
+              </div>
+              <p :if={@stage_board.version} id="board-loaded-count" aria-live="polite">
+                {@stage_board.loaded} exibidos de {@stage_board.total} casos correspondentes · até {@stage_board.card_limit} por etapa
+              </p>
+              <.record_metrics {assigns} />
+            </details>
+          <% else %>
+            <.input field={@record_form[:query]} label="Buscar registro" />
             <.input
               field={@record_form[:stage]}
               type="select"
-              label="Ir para etapa"
+              label="Etapa"
               options={@record_stage_options}
-              prompt="Todas as etapas"
+              prompt="Todas"
             />
-            <button id="filter-process-records" class="btn" type="submit">Exibir</button>
-          </div>
-          <details id="board-filter-details" phx-mounted={JS.ignore_attributes("open")}>
-            <summary>
-              Filtros desta publicação<span :if={@active_filter_count > 0}> · filtros ativos ({@active_filter_count})</span>
-            </summary>
-            <div class="board-filter-fields">
-              <.input field={@record_form[:query]} label="Buscar nesta publicação" />
-              <.record_secondary_filters {assigns} />
-              <button id="apply-board-filters" class="btn" type="submit">Aplicar filtros</button>
-            </div>
-            <p :if={@stage_board.version} id="board-loaded-count" aria-live="polite">
-              {@stage_board.loaded} exibidos de {@stage_board.total} casos correspondentes · até {@stage_board.card_limit} por etapa
-            </p>
-            <.record_metrics {assigns} />
-          </details>
-        <% else %>
-          <.input field={@record_form[:query]} label="Buscar registro" />
-          <.input
-            field={@record_form[:stage]}
-            type="select"
-            label="Etapa"
-            options={@record_stage_options}
-            prompt="Todas"
-          />
-          <.record_secondary_filters {assigns} />
-          <button id="filter-process-records" class="btn" type="submit">Filtrar</button>
-        <% end %>
-      </.form>
-      <.ticket_search :if={@record_view_type == "board"} {assigns} />
+            <.record_secondary_filters {assigns} />
+            <button id="filter-process-records" class="btn" type="submit">Filtrar</button>
+          <% end %>
+        </.form>
+        <.ticket_search :if={@record_view_type == "board"} {assigns} />
+      </div>
       <.pagination
+        :if={@record_view_type != "board" || @record_views.pages > 1}
         id="record-view-browser"
         event="record-view-page"
         info={@record_views}
@@ -312,11 +319,14 @@ defmodule InstantflowWeb.ProcessComponents do
   defp ticket_search(assigns) do
     ~H"""
     <details id="board-ticket-search" open={@ticket_search != ""}>
-      <summary>Localizar registro em todas as publicações</summary>
+      <summary>
+        <.icon name="hero-magnifying-glass" />
+        Localizar registro<span class="sr-only"> em todas as publicações</span>
+      </summary>
       <.form for={@ticket_search_form} id="board-ticket-search-form" phx-submit="ticket-search">
         <.input
           field={@ticket_search_form[:query]}
-          label="Número ou texto do registro"
+          label="Número ou texto em todas as publicações"
           maxlength="100"
           required
         />
@@ -487,46 +497,62 @@ defmodule InstantflowWeb.ProcessComponents do
               :for={column <- @board_columns}
               id={"board-column-#{column.id}"}
               class="stage-board-column"
+              data-stage-tone={StageBoardComponents.stage_tone(column.id)}
               data-board-stage={column.id}
               aria-labelledby={"board-heading-#{column.id}"}
             >
-              <div class="board-stage-title">
-                <h4
-                  id={"board-heading-#{column.id}"}
-                  tabindex="-1"
-                  aria-describedby={"board-count-#{column.id}"}
-                >
-                  <%= if @record_form[:stage].value == column.id do %>
-                    <span
-                      id={"board-selected-#{column.id}"}
-                      tabindex="-1"
-                      aria-describedby={"board-count-#{column.id}"}
-                      phx-mounted={JS.focus()}
-                    >
+              <header class="board-stage-header">
+                <div class="board-stage-title">
+                  <h4
+                    id={"board-heading-#{column.id}"}
+                    tabindex="-1"
+                    aria-describedby={"board-count-#{column.id}"}
+                  >
+                    <%= if @record_form[:stage].value == column.id do %>
+                      <span
+                        id={"board-selected-#{column.id}"}
+                        tabindex="-1"
+                        aria-describedby={"board-count-#{column.id}"}
+                        phx-mounted={JS.focus()}
+                      >
+                        {column.label}
+                      </span>
+                    <% else %>
                       {column.label}
+                    <% end %>
+                  </h4>
+                  <span aria-hidden="true" class="board-stage-count">{column.total}</span>
+                </div>
+                <div class="board-stage-meta">
+                  <p id={"board-count-#{column.id}"} class="board-stage-progress">
+                    <span :if={column.initial? || column.terminal?}>{if column.initial?,
+                      do: "Inicial "}{if column.terminal?, do: "Final"}</span><span class="sr-only">
+                      <%= if column.initial? || column.terminal? do %>
+                        ·
+                      <% end %>
+                      {column.loaded} exibidos de {column.total} correspondentes
                     </span>
-                  <% else %>
-                    {column.label}
-                  <% end %>
-                </h4>
-                <.link
-                  id={"board-flow-#{column.id}"}
-                  aria-label={"Ver caminhos da etapa #{column.label}"}
-                  navigate={
-                    InstantflowWeb.RecordNavigation.with_context(
-                      ~p"/o/#{@current_scope.organization.slug}/processos/#{@workflow_id}/quadros/#{@record_view}/versoes/#{@stage_board.version.id}/etapas/#{column.id}/fluxo",
-                      @record_navigation
-                    )
-                  }
-                >Ver caminhos</.link>
-              </div>
-              <p id={"board-count-#{column.id}"} class="small-text">
-                <span :if={column.initial? || column.terminal?}>{if column.initial?, do: "Inicial "}{if column.terminal?, do: "Final"} · </span>{column.loaded} exibidos de {column.total} correspondentes
-              </p>
-              <p :if={column.total == 0} id={"board-empty-#{column.id}"}>
+                    <span :if={column.total > column.loaded} aria-hidden="true">
+                      {if column.initial? || column.terminal?, do: " · "}{column.loaded} de {column.total}
+                    </span>
+                  </p>
+                  <.link
+                    class="board-flow-link"
+                    id={"board-flow-#{column.id}"}
+                    aria-label={"Ver caminhos da etapa #{column.label}"}
+                    navigate={
+                      InstantflowWeb.RecordNavigation.with_context(
+                        ~p"/o/#{@current_scope.organization.slug}/processos/#{@workflow_id}/quadros/#{@record_view}/versoes/#{@stage_board.version.id}/etapas/#{column.id}/fluxo",
+                        @record_navigation
+                      )
+                    }
+                  ><.icon name="hero-share" /><span>Caminhos</span></.link>
+                </div>
+              </header>
+              <p :if={column.total == 0} id={"board-empty-#{column.id}"} class="board-column-empty">
                 Nenhum caso correspondente nesta etapa.
               </p>
-              <div id={"board-cards-#{column.id}"} phx-update="stream">
+              <div id={"board-cards-#{column.id}"} class="board-card-stack" phx-update="stream">
                 <article
                   :for={{id, row} <- @streams[column.stream]}
                   id={id}
@@ -534,40 +560,30 @@ defmodule InstantflowWeb.ProcessComponents do
                   data-board-ticket={if row.actionable?, do: row.id}
                   draggable={if row.draggable?, do: "true"}
                 >
-                  <h5>
-                    <.link
-                      id={"open-process-record-#{row.id}"}
-                      navigate={
-                        InstantflowWeb.RecordNavigation.with_context(
-                          ~p"/o/#{@current_scope.organization.slug}/processos/#{@workflow_id}/registros/#{row.id}",
-                          Map.put(@record_navigation, "focus_ticket", row.id)
-                        )
-                      }
-                    >
-                      <span :if={row.title != "Registro ##{row.id}"}>#{row.id} · </span>{InstantflowWeb.ProjectionDisplay.preview(
-                        row.title
-                      )}
-                    </.link>
-                  </h5>
-                  <p :if={row.assignment}>Responsável: {row.assignment}</p>
-                  <p :if={row.urgency}>Urgência: {row.urgency}</p>
-                  <dl>
+                  <StageBoardComponents.card_heading
+                    heading="h5"
+                    link_id={"open-process-record-#{row.id}"}
+                    ticket_id={row.id}
+                    title={InstantflowWeb.ProjectionDisplay.preview(row.title)}
+                    actionable?={row.actionable?}
+                    navigate={
+                      InstantflowWeb.RecordNavigation.with_context(
+                        ~p"/o/#{@current_scope.organization.slug}/processos/#{@workflow_id}/registros/#{row.id}",
+                        Map.put(@record_navigation, "focus_ticket", row.id)
+                      )
+                    }
+                  />
+                  <div :if={row.assignment || row.urgency} class="board-card-tags">
+                    <span :if={row.assignment}><.icon name="hero-users" /><span class="sr-only">Responsável: </span>{row.assignment}</span>
+                    <span :if={row.urgency}>Urgência: {row.urgency}</span>
+                  </div>
+                  <dl :if={board_card_details(row) != []} class="board-card-fields">
                     <div :for={cell <- board_card_details(row)}>
                       <dt>{cell.label}</dt><dd>
                         {InstantflowWeb.ProjectionDisplay.preview(cell.value)}
                       </dd>
                     </div>
                   </dl>
-                  <button
-                    :if={row.actionable?}
-                    id={"board-action-#{row.id}"}
-                    type="button"
-                    class="btn"
-                    aria-label={"Ações do registro ##{row.id}"}
-                    aria-controls="board-review-panel"
-                    phx-click="board-review"
-                    phx-value-id={row.id}
-                  >Ações</button>
                 </article>
               </div>
               <nav

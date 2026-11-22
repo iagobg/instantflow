@@ -105,6 +105,9 @@ defmodule InstantflowWeb.CoreComponents do
         "M12 8h.01M11 12h1v5h1M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0",
       "hero-arrow-right-on-rectangle" => "M9 5H4v14h5M10 12h12m-5-5 5 5-5 5",
       "hero-moon" => "M21 13A9 9 0 0 1 11 3 9 9 0 1 0 21 13",
+      "hero-adjustments-horizontal" =>
+        "M3 7h5m4 0h9M3 17h10m4 0h4M12 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0m5 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+      "hero-magnifying-glass" => "M16.5 16.5 21 21M18.5 11a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0",
       "hero-share" =>
         "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm12 7a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM9 11l6-5M9 13l6 5"
     }

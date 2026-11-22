@@ -72,16 +72,23 @@ defmodule InstantflowWeb.TemplateLive do
   end
 
   def handle_event("focus-stage", %{"graph" => %{"stage" => stage}}, socket) do
-    if stage == "" or Enum.any?(socket.assigns.draft.definition["stages"], &(&1["key"] == stage)) do
-      {:noreply,
-       socket
-       |> assign(graph_focus: stage)
-       |> load_graph(socket.assigns.draft.definition)
-       |> push_event("workflow-graph-focus", %{stage: stage})}
-    else
-      {:noreply, socket}
+    cond do
+      not Identity.admin?(socket.assigns.current_scope) ->
+        {:noreply, denied(socket)}
+
+      stage == "" or Enum.any?(socket.assigns.draft.definition["stages"], &(&1["key"] == stage)) ->
+        {:noreply,
+         socket
+         |> assign(graph_focus: stage)
+         |> load_graph(socket.assigns.draft.definition)
+         |> push_event("workflow-graph-focus", %{stage: stage})}
+
+      true ->
+        {:noreply, socket}
     end
   end
+
+  def handle_event("focus-stage", _, socket), do: {:noreply, socket}
 
   def handle_event("pick", %{"picker" => p}, socket) do
     collection = p["collection"]
@@ -755,16 +762,20 @@ defmodule InstantflowWeb.TemplateLive do
         else: ""
 
     graph = Graph.layout(definition, focus)
+    {inspected_stage, connections} = inspection(definition, focus)
 
     socket
     |> assign(
       graph_width: graph.width,
+      inspected_stage: inspected_stage,
       graph_height: graph.height,
       graph_focus: focus,
       graph_form: to_form(%{"stage" => focus}, as: :graph)
     )
     |> stream(:graph_nodes, graph.nodes, reset: true)
+    |> stream(:graph_steps, graph.nodes, reset: true)
     |> stream(:graph_edges, graph.edges, reset: true)
+    |> stream(:inspection_edges, connections, reset: true)
   end
 
   defp restore_selection(socket) do
@@ -1302,24 +1313,24 @@ defmodule InstantflowWeb.TemplateLive do
           </section>
         </div>
         <section id="authoring-stages" class="card template-section">
-          <h2>Etapas e caminhos</h2><p>
-            Acompanhe o fluxo de cima para baixo. Escolha uma etapa para destacar suas entradas e saídas.
-          </p>
+          <h2>Etapas e caminhos</h2>
           <div class="graph-toolbar">
             <.form for={@graph_form} id="graph-focus-form" phx-change="focus-stage">
               <.input
                 field={@graph_form[:stage]}
                 type="select"
-                label="Destacar conexões da etapa"
+                label="Inspecionar etapa"
                 options={@stage_options}
                 prompt="Todas as etapas"
               />
             </.form>
-            <div class="graph-legend" aria-label="Legenda das conexões">
-              <span><i class="graph-swatch"></i>Avanço</span><span><i class="graph-swatch secondary"></i>Correção e outros caminhos</span>
-            </div>
           </div>
-          <.workflow_graph graph_width={@graph_width} graph_height={@graph_height} streams={@streams} />
+          <.workflow_graph
+            graph_width={@graph_width}
+            graph_height={@graph_height}
+            streams={@streams}
+            inspected_stage={@inspected_stage}
+          />
         </section>
         <section class="card template-section">
           <h2 id="authoring-items">Formulário e regras do processo</h2>

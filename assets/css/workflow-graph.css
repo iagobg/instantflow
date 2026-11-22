@@ -1,0 +1,82 @@
+.graph-toolbar {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 8px 0;
+}
+
+.graph-toolbar form { flex: 1 1 180px; max-width: 360px; min-width: 0; }
+.graph-toolbar .form-field { margin-bottom: 0; }
+.graph-frame { min-width: 0; container-type: inline-size; }
+.graph-workspace { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.graph-map { min-width: 0; }
+.graph-scale-controls { display: flex; align-items: center; gap: 4px; margin: 8px 0; }
+.graph-scale-controls .btn { min-height: 36px; padding: 5px 10px; }
+.graph-scale-controls .graph-zoom-button { font-size: 18px; line-height: 1; min-width: 36px; }
+.graph-scale-controls output { min-width: 5ch; color: var(--if-text-subtle); text-align: center; font-size: .875rem; font-variant-numeric: tabular-nums; }
+
+.workflow-graph {
+  display: flex;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--if-bg-subtle);
+  border: 1px solid var(--if-border);
+  border-radius: 12px;
+  height: clamp(270px, 63vh, 650px);
+  max-width: 100%;
+}
+.workflow-graph svg { display: block; flex: none; margin: auto; width: 100%; height: 100%; }
+.workflow-graph .graph-stage { cursor: pointer; }
+.graph-node { fill: var(--if-bg); stroke: var(--if-border-strong); stroke-width: 1.5; }
+.graph-stage.current .graph-node { stroke: var(--if-accent-text); stroke-width: 3; stroke-dasharray: 7 3; }
+.graph-stage.focused .graph-node { fill: var(--if-accent-subtle); stroke: var(--if-accent-text); stroke-width: 3; }
+.graph-stage:hover .graph-node, .graph-stage:focus-visible .graph-node { stroke: var(--if-text); stroke-width: 4; }
+.graph-stage.dimmed { opacity: .65; }
+.graph-edge { stroke: var(--if-accent-text); stroke-width: 2; stroke-linejoin: round; }
+.graph-connection.secondary .graph-edge { stroke: var(--if-text-subtle); stroke-width: 1.5; stroke-dasharray: 5 5; }
+.graph-connection.dimmed { opacity: .13; }
+.graph-connection.dimmed .graph-edge-label { visibility: hidden; }
+.workflow-graph marker path { fill: var(--if-text-subtle); }
+.workflow-graph text { fill: var(--if-text); }
+.graph-node-label { font-size: 15px; font-weight: 600; }
+.workflow-graph .graph-edge-label { fill: var(--if-accent-text); font-size: 12px; paint-order: stroke; stroke: var(--if-bg-subtle); stroke-width: 4px; stroke-linejoin: round; }
+.workflow-graph .secondary .graph-edge-label, .workflow-graph .graph-note { fill: var(--if-text-subtle); }
+.workflow-graph .graph-note { font-size: 11px; }
+
+.graph-frame .graph-help, .graph-legend, #graph-current-status { color: var(--if-text-subtle); font-size: .875rem; margin: 6px 0; }
+.graph-legend { display: flex; flex-wrap: wrap; gap: 3px 16px; }
+.graph-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.graph-swatch { display: inline-block; width: 22px; border-top: 2px solid var(--if-accent-text); }
+.graph-swatch.secondary { border-top: 2px dashed var(--if-text-subtle); }
+.graph-inspection { min-width: 0; overflow-wrap: anywhere; color: var(--if-text-subtle); font-size: .875rem; }
+.graph-inspection h3, .graph-inspection p { margin: 0 0 .45rem; }
+.graph-inspection strong { color: var(--if-text); }
+.graph-inspection ul { list-style: none; margin: 0; padding: 0; }
+.graph-inspection li { padding: 8px 0; border-top: 1px solid var(--if-border); }
+.graph-inspection li span { display: block; }
+.graph-inspection button { background: transparent; border: 0; color: var(--if-accent-text); cursor: pointer; padding: 2px 0; text-align: start; text-decoration: underline; font: inherit; }
+.has-inspection .graph-inspection { border: 1px solid var(--if-border); border-radius: 10px; padding: 14px; align-self: start; }
+
+@container (min-width: 790px) {
+  .has-inspection { grid-template-columns: minmax(0, 1fr) minmax(210px, 26%); align-items: start; }
+  .has-inspection .graph-inspection { max-height: clamp(270px, 63vh, 650px); overflow: auto; margin-top: 52px; }
+}
+
+.graph-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; }
+.graph-controls .graph-scale-controls { margin: 0; }
+.graph-mode-switch { display: inline-flex; padding: 2px; background: var(--if-bg-subtle); border: 1px solid var(--if-border); border-radius: 8px; }
+.graph-mode-switch button { background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 6px 12px; min-height: 34px; font: inherit; font-size: .875rem; color: var(--if-text-subtle); cursor: pointer; }
+.graph-mode-switch button[aria-pressed="true"] { color: var(--if-text); background: var(--if-bg); border-color: var(--if-border-strong); font-weight: 600; }
+#graph-stage-trail { display: none; max-height: clamp(230px, 41vh, 390px); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--if-border); border-radius: 10px; padding: 6px; }
+#graph-steps { display: grid; gap: 4px; padding: 0; list-style: none; margin: 0; }
+#graph-steps button { display: flex; flex-direction: column; justify-content: center; align-items: start; width: 100%; min-height: 44px; padding: 6px 9px; border: 1px solid transparent; border-inline-start: 4px solid var(--stage-ink, var(--if-border-strong)); border-radius: 4px; background: var(--if-bg); color: var(--if-text); font: inherit; overflow-wrap: anywhere; text-align: start; cursor: pointer; }
+#graph-steps button:is(:hover, :focus-visible) { background: var(--if-bg-subtle); }
+#graph-steps button[aria-pressed="true"] { background: var(--if-accent-subtle); border-block-color: var(--if-border); border-inline-end-color: var(--if-border); }
+#graph-steps small { color: var(--if-text-subtle); }
+.graph-map:has(.graph-controls[data-mode="stages"]) #graph-stage-trail { display: block; }
+.graph-map:has(.graph-controls[data-mode="stages"]) :is(.workflow-graph, .graph-scale-controls, .graph-legend, #graph-keyboard-help) { display: none; }
+@container (max-width: 639px) {
+  .graph-map:has(.graph-controls:not([data-mode])) #graph-stage-trail { display: block; }
+  .graph-map:has(.graph-controls:not([data-mode])) :is(.workflow-graph, .graph-scale-controls, .graph-legend, #graph-keyboard-help) { display: none; }
+}

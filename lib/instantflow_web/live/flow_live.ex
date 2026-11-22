@@ -23,6 +23,7 @@ defmodule InstantflowWeb.FlowLive do
        graph_focus: nil
      )
      |> stream(:graph_nodes, [])
+     |> stream(:graph_steps, [])
      |> stream(:graph_edges, [])
      |> stream(:flow_stages, [])
      |> stream(:inspection_edges, [])}
@@ -66,12 +67,15 @@ defmodule InstantflowWeb.FlowLive do
      push_event(socket, "workflow-graph-focus", %{stage: socket.assigns.graph_focus || ""})}
   end
 
-  def handle_event("focus-stage", %{"graph" => %{"stage" => stage}}, socket) do
+  def handle_event("focus-stage", %{"graph" => %{"stage" => stage}}, socket)
+      when is_binary(stage) do
     socket = socket |> assign(:graph_focus, stage) |> load()
 
     {:noreply,
      push_event(socket, "workflow-graph-focus", %{stage: socket.assigns.graph_focus || ""})}
   end
+
+  def handle_event("focus-stage", _, socket), do: {:noreply, socket}
 
   def handle_info(message, socket)
       when message in [:reconcile, :permissions_changed, :workspaces_changed, :requests_changed],
@@ -101,6 +105,8 @@ defmodule InstantflowWeb.FlowLive do
         graph = Graph.layout(flow.definition, focus)
         labels = Map.new(stages, &{&1["key"], &1["label"]})
 
+        {inspected_stage, connections} = inspection(flow.definition, focus)
+
         accessible =
           Enum.map(stages, fn stage ->
             %{
@@ -124,30 +130,24 @@ defmodule InstantflowWeb.FlowLive do
           graph_width: graph.width,
           graph_height: graph.height,
           graph_focus: focus,
-          inspected_stage: Enum.find(accessible, &(&1.id == focus)),
+          inspected_stage: inspected_stage,
           current_stage_label: labels[flow.current_stage],
           graph_form: to_form(%{"stage" => focus}, as: :graph),
           stage_options: Enum.map(stages, &{&1["label"], &1["key"]}),
           graph_empty?: stages == []
         )
         |> stream(:graph_nodes, graph.nodes, reset: true)
+        |> stream(:graph_steps, graph.nodes, reset: true)
         |> stream(:graph_edges, graph.edges, reset: true)
         |> stream(:flow_stages, accessible, reset: true)
-        |> stream(
-          :inspection_edges,
-          edges
-          |> Enum.filter(&(&1["from"] == focus or &1["to"] == focus))
-          |> Enum.map(
-            &%{id: &1["key"], label: &1["label"], from: labels[&1["from"]], to: labels[&1["to"]]}
-          ),
-          reset: true
-        )
+        |> stream(:inspection_edges, connections, reset: true)
 
       _ ->
         socket
         |> subscription(nil)
         |> assign(flow: nil, page_title: "Fluxo indisponível", graph_focus: nil)
         |> stream(:graph_nodes, [], reset: true)
+        |> stream(:graph_steps, [], reset: true)
         |> stream(:graph_edges, [], reset: true)
         |> stream(:flow_stages, [], reset: true)
     end
@@ -192,10 +192,9 @@ defmodule InstantflowWeb.FlowLive do
         >Voltar aos processos</.link>
       </div>
       <div :if={@flow} id="published-flow">
-        <nav class="process-page-tabs" aria-label="Navegação do fluxo">
+        <nav class="flow-return-links" aria-label="Navegação do fluxo">
           <.link
             id="flow-back-process"
-            class="btn"
             navigate={
               InstantflowWeb.RecordNavigation.process_path(
                 @current_scope,
@@ -203,11 +202,10 @@ defmodule InstantflowWeb.FlowLive do
                 @record_navigation
               )
             }
-          >Voltar aos casos</.link>
+          ><.icon name="hero-arrow-right" class="flow-back-arrow" />Voltar aos casos</.link>
           <.link
             :if={@flow.ticket_id}
             id="flow-back-record"
-            class="btn"
             navigate={
               InstantflowWeb.RecordNavigation.with_context(
                 ~p"/o/#{@current_scope.organization.slug}/processos/#{@flow.workflow_id}/registros/#{@flow.ticket_id}",
@@ -215,24 +213,19 @@ defmodule InstantflowWeb.FlowLive do
               )
             }
           >Voltar ao registro #{@flow.ticket_id}</.link>
-          <.link
-            :if={@flow.can_author?}
-            id="flow-builder-link"
-            class="btn"
-            navigate={~p"/o/#{@current_scope.organization.slug}/modelos"}
-          >Abrir modelos de fluxo</.link>
         </nav>
-        <div class="page-heading">
-          <div>
-            <p class="eyebrow">FLUXO PUBLICADO</p>
-            <h1>{@flow.name}</h1>
-            <p id="flow-version" data-version-id={@flow.version_id}>
-              Versão {@flow.number} · Publicada em
-              <time datetime={DateTime.to_iso8601(@flow.published_at)}>{Calendar.strftime(
-                @flow.published_at,
-                "%d/%m/%Y"
-              )}</time>
-            </p>
+        <header class="flow-title">
+          <p class="eyebrow">Fluxo do processo</p>
+          <h1>{@flow.name}</h1>
+          <p id="flow-version" data-version-id={@flow.version_id}>
+            Versão {@flow.number} · Publicada em
+            <time datetime={DateTime.to_iso8601(@flow.published_at)}>{Calendar.strftime(
+              @flow.published_at,
+              "%d/%m/%Y"
+            )}</time>
+          </p>
+          <details id="flow-publication-details" phx-mounted={JS.ignore_attributes("open")}>
+            <summary>Detalhes da publicação</summary>
             <p :if={@flow.ticket_id} id="flow-pin-context">
               Regras fixadas no registro #{@flow.ticket_id}. Alterações no modelo não modificam este fluxo.
             </p>
@@ -242,13 +235,18 @@ defmodule InstantflowWeb.FlowLive do
             <p :if={@live_action == :index} id="flow-current-context">
               Visão da publicação mais recente. Abra um registro para consultar sua versão e etapa atual.
             </p>
-          </div>
-        </div>
+            <p id="flow-visibility-note">
+              Os caminhos exibidos respeitam seu acesso. Caminhos com histórico restrito podem aparecer apenas no registro autorizado. As ações disponíveis são verificadas no próprio registro.
+            </p>
+            <.link
+              :if={@flow.can_author?}
+              id="flow-builder-link"
+              navigate={~p"/o/#{@current_scope.organization.slug}/modelos"}
+            >Abrir modelos de fluxo</.link>
+          </details>
+        </header>
         <p :if={@flow.archived?} id="flow-archived" role="status">
           Versão histórica arquivada. O fluxo foi preservado para consulta.
-        </p>
-        <p id="flow-visibility-note">
-          Os caminhos exibidos respeitam seu acesso. Caminhos com histórico restrito podem aparecer apenas no registro autorizado. As ações disponíveis são verificadas no próprio registro.
         </p>
         <p :if={@graph_empty?} id="flow-empty" role="status">
           Nenhuma etapa disponível para exibição.
@@ -259,26 +257,23 @@ defmodule InstantflowWeb.FlowLive do
           aria-labelledby="flow-diagram-heading"
         >
           <h2 id="flow-diagram-heading">Etapas e caminhos</h2>
-          <p>
-            Explore o diagrama com a rolagem ou escolha uma etapa. A lista abaixo apresenta os nomes completos e destinos.
-          </p>
           <div class="graph-toolbar">
             <.form for={@graph_form} id="graph-focus-form" phx-change="focus-stage">
               <.input
                 field={@graph_form[:stage]}
                 type="select"
-                label="Destacar conexões da etapa"
+                label="Inspecionar etapa"
                 options={@stage_options}
                 prompt="Todas as etapas"
               />
             </.form>
-            <div class="graph-legend" aria-label="Legenda das conexões">
-              <span><i class="graph-swatch"></i>Avanço</span>
-              <span><i class="graph-swatch secondary"></i>Correção e outros caminhos</span>
-            </div>
-          </div>
-          <div class="process-page-tabs" aria-label="Orientação do diagrama">
-            <button id="graph-overview" type="button" class="btn" phx-click="graph-overview">Visão geral</button>
+            <button
+              :if={@inspected_stage}
+              id="graph-overview"
+              type="button"
+              class="btn"
+              phx-click="graph-overview"
+            >Limpar seleção</button>
             <button
               :if={@flow.current_stage}
               id="graph-current"
@@ -292,26 +287,11 @@ defmodule InstantflowWeb.FlowLive do
           <p :if={@flow.current_stage} id="graph-current-status">
             Etapa atual do registro: <strong>{@current_stage_label}</strong>
           </p>
-          <div id="graph-inspection" role="region" aria-label="Etapa em inspeção">
-            <p id="graph-inspection-status" role="status">
-              <%= if @inspected_stage do %>
-                Inspecionando: <strong>{@inspected_stage.label}</strong>. {if @inspected_stage.initial?,
-                  do: "Etapa inicial. "}
-                {if @inspected_stage.terminal?, do: "Etapa final. "} A seleção não altera o registro.
-              <% else %>
-                Visão geral: todas as etapas e conexões visíveis.
-              <% end %>
-            </p>
-            <ul id="graph-inspection-connections" phx-update="stream">
-              <li :for={{id, edge} <- @streams.inspection_edges} id={id}>
-                {edge.from} → {edge.to}: {edge.label}
-              </li>
-            </ul>
-          </div>
           <.workflow_graph
             graph_width={@graph_width}
             graph_height={@graph_height}
             streams={@streams}
+            inspected_stage={@inspected_stage}
             current_stage={@flow.current_stage}
           />
         </section>

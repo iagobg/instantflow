@@ -1,5 +1,4 @@
-.board-title-row,
-.board-stage-title {
+.board-title-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -47,19 +46,246 @@
   color: var(--if-text-muted);
 }
 
-.stage-board-column .board-stage-title h4 {
+/* The key selects an identity tint. Urgency and connection keep their own labels. */
+.stage-board-scroll {
+  position: relative; /* Keep offscreen descriptions inside the horizontal scrollport. */
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 2px 2px 14px;
+}
+
+.stage-board-scroll:focus-visible {
+  outline: 2px solid var(--if-focus-ring);
+  outline-offset: 2px;
+}
+
+.stage-board-columns {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  width: max-content;
+  min-width: 100%;
+}
+
+.stage-board-column {
+  --stage-ink: #748091;
+  --stage-tint: 8%;
+  flex: 0 0 18rem;
+  width: 18rem;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--if-border);
+  border-top: 3px solid var(--stage-ink);
+  border-radius: 12px;
+  background: var(--if-bg-subtle);
+  background: color-mix(in srgb, var(--stage-ink) var(--stage-tint), var(--if-bg-subtle));
+  overflow-wrap: anywhere;
+}
+
+[data-theme="dark"] .stage-board-column { --stage-tint: 17%; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .stage-board-column { --stage-tint: 17%; }
+}
+
+.board-stage-header { margin: 0 0 12px; }
+
+.board-stage-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.board-stage-title :is(h3, h4) {
   margin: 0;
+  min-width: 0;
+  color: var(--if-text);
+  font-size: 1rem;
+  line-height: 1.35;
+  font-weight: 700;
 }
 
-.board-stage-title a {
-  font-size: 13px;
-  padding-block: 4px;
+.board-stage-count {
+  flex: none;
+  min-width: 1.6rem;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: .75rem;
+  line-height: 1.45rem;
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--if-text);
+  background: var(--if-bg-subtle);
+  background: color-mix(in srgb, var(--stage-ink) 21%, var(--if-surface));
 }
 
-.stage-board-card h5 a {
+.board-stage-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 8px;
+  margin-top: 4px;
+}
+
+.board-stage-progress {
+  margin: 0;
+  color: var(--if-text-muted);
+  font-size: .75rem;
+  line-height: 1.4;
+}
+
+.board-flow-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  margin-inline-start: auto;
+  font-size: .75rem;
+  font-weight: 600;
+}
+
+.board-flow-link .icon,
+.board-card-tags .icon { width: 14px; height: 14px; }
+
+.board-card-stack {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.stage-board-card {
+  position: relative;
+  padding: 11px 12px;
+  border: 1px solid var(--if-border);
+  border-radius: 9px;
+  background: var(--if-surface);
+  box-shadow: var(--if-shadow-xs);
+}
+
+.stage-board-card:focus-within { border-color: var(--if-accent-text); }
+
+.board-card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.board-card-title {
+  min-width: 0;
+  margin: 0;
+  font-size: .9375rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.board-card-title a { display: block; color: var(--if-text); }
+.board-card-title a:is(:hover, :focus-visible) .board-card-name { color: var(--if-accent-text); text-decoration: underline; }
+.board-card-title a:hover { text-decoration: none; }
+
+.board-card-ref {
   display: block;
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
+  width: fit-content;
+  color: var(--if-text-muted);
+  margin-bottom: 3px;
+  font: 600 .6875rem/1.4 var(--if-font-mono);
+  letter-spacing: .02em;
+}
+
+.board-card-action {
+  flex: none;
+  min-height: 28px;
+  padding: 1px 7px;
+  border: 1px solid var(--if-border);
+  border-radius: 6px;
+  background: var(--if-surface);
+  color: var(--if-accent-text);
+  font-size: .75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.board-card-action:is(:hover, :focus-visible) {
+  background: var(--if-accent-subtle);
+  border-color: var(--if-accent-border);
+}
+
+.board-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.board-card-tags > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--if-bg-subtle);
+  color: var(--if-text-muted);
+  font-size: .75rem;
+}
+
+.board-card-fields {
+  display: grid;
+  gap: 6px;
+  margin: 9px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--if-border);
+}
+
+.board-card-fields > div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: baseline;
+  gap: 6px;
+}
+
+.board-card-fields dt,
+.board-card-fields dd {
+  margin: 0;
+  font-size: .75rem;
+  line-height: 1.45;
+  white-space: normal;
+}
+
+.board-card-fields dt { color: var(--if-text-muted); }
+.board-card-fields dd { color: var(--if-text); }
+
+.board-column-empty {
+  margin: 0;
+  padding: 14px 8px;
+  border: 1px dashed var(--if-border-strong);
+  border-radius: 8px;
+  color: var(--if-text-muted);
+  text-align: center;
+  font-size: .8125rem;
+}
+
+.stage-board-column nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stage-board-column nav .btn { padding: 5px 10px; font-size: .8125rem; }
+#participant-stage-picker { display: flex; align-items: end; gap: 8px; margin: 12px 0; }
+#participant-stage-picker .form-field { min-width: 0; margin: 0; }
+
+@media (pointer: coarse) {
+  .board-card-action,
+  .board-flow-link,
+  .stage-board-column nav :is(button, a) { min-height: 44px; }
 }
 
 @media (max-width: 720px) {
@@ -151,3 +377,60 @@
 .board-review-panel .form-field { max-width: 36rem; }
 .board-review-controls { display: flex; flex-wrap: wrap; gap: 8px; }
 #board-receipt-status:empty { margin: 0; }
+
+/* Let the lanes start immediately below the navigation tools. An expanded
+   search or filter panel gets the full width for its fields and results. */
+.board-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 4px 12px;
+  margin-block: 12px 16px;
+}
+
+.board-tools .board-filter-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 16px;
+  max-width: 100%;
+  margin: 0;
+}
+
+.board-tools #board-stage-picker {
+  grid-template-columns: minmax(0, 19rem) auto;
+}
+
+.board-tools :is(#board-filter-details, #board-ticket-search) > summary {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  gap: 6px;
+  font-size: 0.875rem;
+  border-radius: 6px;
+}
+
+.board-tools summary::-webkit-details-marker { display: none; }
+.board-tools summary .icon { width: 17px; height: 17px; }
+.board-tools summary:hover { text-decoration: underline; }
+.board-tools .board-filter-form:has(> .form-field),
+.board-tools #board-version-pages,
+.board-tools:has(details[open]) .board-filter-form,
+.board-tools details[open] { flex-basis: 100%; }
+
+@media (max-width: 720px) {
+  .board-tools {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: start;
+    column-gap: 16px;
+  }
+  .board-tools .board-filter-form { display: contents; }
+  .board-tools .form-field,
+  .board-tools #board-version-pages,
+  .board-tools #board-stage-picker,
+  .board-tools:has(details[open]) details { grid-column: 1 / -1; }
+  .board-tools #board-stage-picker { width: 100%; }
+  .board-tools #board-ticket-search { min-width: 0; }
+  .board-tools :is(#board-filter-details, #board-ticket-search) > summary { min-height: 44px; }
+}

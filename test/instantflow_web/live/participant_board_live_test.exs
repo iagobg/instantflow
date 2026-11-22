@@ -104,6 +104,7 @@ defmodule InstantflowWeb.ParticipantBoardLiveTest do
 
     {:ok, board, _} = live(login(build_conn(), f.parent), portal_path(f, "new_family"))
     assert has_element?(board, "#participant-column-heading-records", "Meus registros")
+    refute has_element?(board, "#stage-board-columns [data-stage-tone]")
     refute has_element?(board, "#participant-stage-picker")
     refute has_element?(board, "#participant-board", hd(latest.definition["stages"])["label"])
     assert has_element?(board, "#participant-publication-#{f.version.id}-family_portal")
