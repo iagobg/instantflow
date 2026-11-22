@@ -103,6 +103,14 @@ Documents expire after 30 days. Rerunning setup preserves their original expiry.
 
 Setup preserves edited cases, passwords, documents, attempts and earlier versions. When it replaces a retired publication with a new primary version, existing cases keep their original pins. The enrollment card upgrade accepts only the known previous publication with matching bindings. It publishes a version whose board shows the name and school year. Other differences cause an explicit failure. Cases from earlier rehearsals stay on their previous version, and the inventory reports counts by publication.
 
+## Build a family correction loop from a blank process
+
+1. In **Criar um processo**, start with a form. Name the review stage and add the fields you need. Put the editable school year, read-only protocol and private staff assessment in separate sections. Sharing applies to every field in a section.
+2. Open **Devolução para correção**. Choose the review stage, reviewer role and department. Choose **Criar etapa de correção** and **Criar papel de responsável familiar** to create them with the handoff. The suggested relationship key works as supplied.
+3. Set the school year to **Leitura e correção**, the protocol to **Somente leitura** and the staff assessment to **Não compartilhar**. Compare **Equipe de revisão** and **Família com vínculo verificado** in the preview. Save the handoff.
+4. In **Pessoas e permissões**, map the review department to Secretaria, the reviewer role to its admissions staff and the family role to the local external-participant profile. Complete the requester mapping and publish. Add a board view before publication if staff will request corrections from cards.
+5. On a new ticket, Secretaria links and verifies the family. Request a correction with a public instruction and an internal reason. Sign in as the linked family, save an edit and check that the ticket stays in correction. Reopen it as Secretaria after the family uses **Reenviar para revisão**.
+
 ## Stage board (D03)
 
 In the process, select **Gargalos por etapa** under **Visualização** and click **Filtrar**. The board shows the selected publication, including empty stages and authorized column totals. Each column has up to ten cards per page. Processes with more than ten stages also paginate the stages. Scroll horizontally or use the keyboard to reach the final stages. Ctrl+click a card to keep the board connected while acting on the case in another tab.

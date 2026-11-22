@@ -109,7 +109,10 @@ defmodule InstantflowWeb.ParticipantBoardReview do
               message =
                 if a.review.family_correction &&
                      form["edge"] == a.review.family_correction.resubmit,
-                   do: InstantflowWeb.FamilyCorrectionComponents.sent_message(),
+                   do:
+                     InstantflowWeb.FamilyCorrectionComponents.sent_message(
+                       a.review.family_correction
+                     ),
                    else: "Ação confirmada para o registro ##{a.review.id}."
 
               socket

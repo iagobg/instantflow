@@ -3,8 +3,18 @@ defmodule InstantflowWeb.TemplateLive do
   import InstantflowWeb.WorkflowGraphComponents
   import InstantflowWeb.AuthoringPanels, only: [workspace_panel: 1, participant_preview_panel: 1]
   alias Instantflow.{Identity, WorkflowCatalog, WorkflowCatalog.Templates, WorkflowRuntime}
-  alias Instantflow.WorkflowCatalog.{Authoring, Definition, Diff, Graph, Interchange, Workspaces}
-  alias InstantflowWeb.{ProcessRoutes, PublicationDiagnostics, TemplatesLive}
+
+  alias Instantflow.WorkflowCatalog.{
+    Authoring,
+    Definition,
+    Diff,
+    Graph,
+    HandoffAuthoring,
+    Interchange,
+    Workspaces
+  }
+
+  alias InstantflowWeb.{HandoffPanel, ProcessRoutes, PublicationDiagnostics, TemplatesLive}
 
   @labels %{
     "stages" => "Etapa",
@@ -47,6 +57,7 @@ defmodule InstantflowWeb.TemplateLive do
          export: nil,
          graph_focus: "",
          selected_page_key: nil,
+         selected_handoff: :first,
          preview: nil,
          preview_form: to_form(%{}, as: :preview),
          collection: "stages",
@@ -118,7 +129,7 @@ defmodule InstantflowWeb.TemplateLive do
     pending =
       Map.merge(
         socket.assigns.pending_forms,
-        Map.take(params, ~w(metadata mapping item interface_page workspace advanced))
+        Map.take(params, ~w(metadata mapping item interface_page workspace advanced handoff))
       )
 
     {:noreply, socket |> assign(pending_forms: pending) |> restore_pending_forms()}
@@ -137,6 +148,49 @@ defmodule InstantflowWeb.TemplateLive do
   def handle_event("discard-form", %{"form" => name}, socket) do
     {:noreply,
      socket |> assign(pending_forms: Map.delete(socket.assigns.pending_forms, name)) |> reload()}
+  end
+
+  def handle_event("choose-handoff", %{"key" => key}, socket) do
+    d = socket.assigns.draft.definition
+
+    if key == "" || Enum.any?(d["transitions"], &(&1["key"] == key && &1["handoff"])) do
+      {:noreply,
+       socket
+       |> assign(
+         selected_handoff: if(key != "", do: key),
+         pending_forms: Map.delete(socket.assigns.pending_forms, "handoff")
+       )
+       |> load_handoff()
+       |> restore_pending_forms()}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event("save-handoff", _, %{assigns: %{draft: %{published_version_id: id}}} = socket)
+      when not is_nil(id), do: {:noreply, socket}
+
+  def handle_event("save-handoff", %{"handoff" => params}, socket) when is_map(params) do
+    a = socket.assigns
+    pending = Map.put(a.pending_forms, "handoff", params)
+    socket = assign(socket, pending_forms: pending) |> restore_pending_forms()
+
+    case HandoffPanel.candidate(
+           a.draft.definition,
+           socket.assigns.handoff_form.params,
+           a.selected_handoff
+         ) do
+      {:ok, definition, edge} ->
+        persist(
+          assign(socket, :saving_form, "handoff"),
+          definition,
+          a.draft.bindings,
+          {:handoff, edge["key"]}
+        )
+
+      {:error, _message} ->
+        {:noreply, socket}
+    end
   end
 
   def handle_event("preview-picker", %{"picker" => params}, socket) do
@@ -642,7 +696,12 @@ defmodule InstantflowWeb.TemplateLive do
            bindings
          ) do
       {:ok, _} ->
-        socket = if saved_selection, do: assign(socket, original: saved_selection), else: socket
+        socket =
+          case saved_selection do
+            {:handoff, key} -> assign(socket, selected_handoff: key)
+            nil -> socket
+            key -> assign(socket, original: key)
+          end
 
         socket =
           assign(socket,
@@ -743,6 +802,7 @@ defmodule InstantflowWeb.TemplateLive do
       collection_options: Enum.map(@labels, fn {k, v} -> {v, k} end) |> Enum.sort(),
       field_types: Enum.map(Authoring.field_types(), &{@field_labels[&1], &1})
     )
+    |> load_handoff()
     |> stream(:items, rows(d), reset: true)
     |> load_graph(d)
     |> stream(
@@ -753,6 +813,57 @@ defmodule InstantflowWeb.TemplateLive do
     |> stream(:roles, review.roles, reset: true)
     |> restore_selection()
     |> restore_pending_forms()
+  end
+
+  defp load_handoff(socket) do
+    d = socket.assigns.draft.definition
+
+    key =
+      case socket.assigns.selected_handoff do
+        :first ->
+          edge = Enum.find(d["transitions"], & &1["handoff"])
+          edge && edge["key"]
+
+        key ->
+          key
+      end
+
+    settings = if key, do: HandoffAuthoring.settings(d, key)
+    selected = if Enum.any?(d["transitions"], &(&1["key"] == key && &1["handoff"])), do: key
+    params = HandoffPanel.form_params(settings || HandoffAuthoring.defaults(d))
+
+    socket
+    |> assign(
+      selected_handoff: selected,
+      handoff_defaults: params,
+      handoff_custom: selected != nil && is_nil(settings)
+    )
+    |> show_handoff(params)
+  end
+
+  defp show_handoff(socket, params) do
+    a = socket.assigns
+    # Disabled controls are omitted from browser submissions while editing a saved loop.
+    params =
+      if a.selected_handoff do
+        Map.put(a.handoff_defaults, "access", params["access"] || %{})
+      else
+        params
+      end
+
+    form = to_form(params, as: :handoff)
+
+    case HandoffPanel.candidate(a.draft.definition, params, a.selected_handoff) do
+      {:ok, definition, edge} ->
+        assign(socket,
+          handoff_form: form,
+          handoff_preview: HandoffPanel.preview(definition, edge),
+          handoff_error: nil
+        )
+
+      {:error, message} ->
+        assign(socket, handoff_form: form, handoff_preview: nil, handoff_error: message)
+    end
   end
 
   defp load_graph(socket, definition) do
@@ -844,17 +955,22 @@ defmodule InstantflowWeb.TemplateLive do
       "advanced" => :advanced_form
     }
 
-    Enum.reduce(socket.assigns.pending_forms, socket, fn {name, params}, state ->
-      form =
-        if name == "item" do
-          to_form(Ecto.Changeset.cast(Authoring.form(), params, Map.keys(Authoring.form().types)),
-            as: :item
-          )
-        else
-          to_form(params, as: name)
-        end
+    Enum.reduce(socket.assigns.pending_forms, socket, fn
+      {"handoff", params}, state ->
+        show_handoff(state, params)
 
-      assign(state, Map.fetch!(forms, name), form)
+      {name, params}, state ->
+        form =
+          if name == "item" do
+            to_form(
+              Ecto.Changeset.cast(Authoring.form(), params, Map.keys(Authoring.form().types)),
+              as: :item
+            )
+          else
+            to_form(params, as: name)
+          end
+
+        assign(state, Map.fetch!(forms, name), form)
     end)
     |> assign(unsaved: map_size(socket.assigns.pending_forms) > 0)
   end
@@ -871,7 +987,15 @@ defmodule InstantflowWeb.TemplateLive do
       collection_label: @labels[c],
       parent: p,
       original: key,
-      picker: to_form(%{"collection" => c}, as: :picker),
+      picker:
+        to_form(
+          %{
+            "collection" => c,
+            "section" => if(c in ~w(fields access), do: p),
+            "transition" => if(c == "actions", do: p)
+          },
+          as: :picker
+        ),
       item_form: to_form(Authoring.form(item, socket.assigns.draft.definition), as: :item),
       unsaved: false
     )
@@ -1054,6 +1178,7 @@ defmodule InstantflowWeb.TemplateLive do
 
   defp focus_command(id), do: JS.focus(to: "#" <> id)
 
+  defp form_anchor("handoff"), do: "#authoring-handoffs"
   defp form_anchor("metadata"), do: "#authoring-overview"
   defp form_anchor("mapping"), do: "#authoring-people"
   defp form_anchor("item"), do: "#authoring-items"
@@ -1061,6 +1186,7 @@ defmodule InstantflowWeb.TemplateLive do
   defp form_anchor("workspace"), do: "#workspace-labels-form"
   defp form_anchor(_), do: "#template-review"
 
+  defp form_label("handoff"), do: "Devolução para correção"
   defp form_label("metadata"), do: "Identificação do processo"
   defp form_label("mapping"), do: "Pessoas e permissões"
   defp form_label("item"), do: "Item em edição"
@@ -1193,6 +1319,7 @@ defmodule InstantflowWeb.TemplateLive do
           <.link href="#authoring-overview" class="btn">Visão geral</.link>
           <.link href="#authoring-items" class="btn">Formulário e regras</.link>
           <.link href="#authoring-stages" class="btn">Etapas e caminhos</.link>
+          <.link href="#authoring-handoffs" class="btn">Devolução para correção</.link>
           <.link href="#authoring-people" class="btn">Pessoas e permissões</.link>
           <.link href="#workspace-configuration" class="btn">Páginas e visualizações</.link>
           <.link href="#template-review" class="btn">Revisar e publicar</.link>
@@ -1332,6 +1459,18 @@ defmodule InstantflowWeb.TemplateLive do
             inspected_stage={@inspected_stage}
           />
         </section>
+        <HandoffPanel.panel
+          form={@handoff_form}
+          definition={@draft.definition}
+          mapped_departments={@draft.bindings["departments"] || %{}}
+          department_names={Map.new(@department_options, fn {name, id} -> {id, name} end)}
+          selected={@selected_handoff}
+          preview={@handoff_preview}
+          error={@handoff_error}
+          published={@draft.published_version_id != nil}
+          pending={Map.has_key?(@pending_forms, "handoff")}
+          custom={@handoff_custom}
+        />
         <section class="card template-section">
           <h2 id="authoring-items">Formulário e regras do processo</h2>
           <.link
@@ -1355,7 +1494,6 @@ defmodule InstantflowWeb.TemplateLive do
                   type="select"
                   label="Seção (para campos e permissões)"
                   options={@section_options}
-                  value={@parent}
                 />
               </div>
               <div hidden={(@picker.params["collection"] || @collection) != "actions"}>
@@ -1364,7 +1502,6 @@ defmodule InstantflowWeb.TemplateLive do
                   type="select"
                   label="Transição (para ações)"
                   options={@transition_options}
-                  value={@parent}
                 />
               </div>
             </div><button

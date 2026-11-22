@@ -176,6 +176,71 @@ defmodule Instantflow.Enrollment.FamilyCorrectionsTest do
     refute FamilyCorrections.requested?(%{version | definition: without_release}, edge)
   end
 
+  test "an explicitly addressed instruction follows its verified relationship, page and return edge",
+       %{f: f} do
+    definition =
+      f.version.definition
+      |> Jason.encode!()
+      |> String.replace(~s("family"), ~s("responsavel"))
+      |> Jason.decode!()
+      |> put_in(["transitions", Access.filter(&(&1["key"] == "correct")), "handoff"], %{
+        "relationship" => "responsavel",
+        "page" => "family_portal",
+        "resubmit" => "resubmit"
+      })
+
+    page = Instantflow.WorkflowCatalog.ParticipantPages.find(definition, "family_portal")
+
+    definition =
+      update_in(definition["interface"]["pages"], &(&1 ++ [%{page | "key" => "other"}]))
+
+    assert {:ok, version} =
+             Instantflow.WorkflowCatalog.publish(
+               f.admin,
+               definition,
+               f.version.bindings,
+               f.version.number
+             )
+
+    ticket = create_record(f.admin, version.workflow_id)
+    f = %{f | version: version, enrollment: ticket}
+
+    command = fn operation, revision ->
+      relationship_command(ticket.id, f.parent.id, operation, revision)
+      |> Map.put("relationship", "responsavel")
+    end
+
+    assert {:ok, pending} = Instantflow.Participants.command(f.admin, command.("create", 0))
+    assert {:error, :not_found} = portal(f)
+
+    assert {:ok, _} =
+             Instantflow.Participants.command(f.admin, command.("verify", pending["revision"]))
+
+    assert {:ok, doc} = upload(f.parent, ticket.id, "documento.pdf", pdf())
+    assert {:ok, _} = parent_save(f, parent_values(doc.object_key))
+    assert {:ok, _} = parent_submit(f)
+
+    cmd = WorkflowFixtures.transition_command(f.admin, ticket.id, "correct", "Private staff note")
+    assert {:error, :family_instruction_required} = WorkflowRuntime.command(f.admin, cmd)
+
+    assert {:ok, _} =
+             WorkflowRuntime.command(f.admin, Map.put(cmd, "family_instruction", "Revise o ano."))
+
+    assert {:ok,
+            %{family_correction: %{instruction: "Revise o ano.", review_label: label}} = family} =
+             portal(f)
+
+    assert label == Enum.find(definition["stages"], &(&1["key"] == "documents"))["label"]
+    refute inspect(family) =~ "Private staff note"
+
+    assert {:ok, %{family_correction: nil} = other} =
+             ParticipantPages.get(f.parent, version.workflow_id, "other", ticket.id)
+
+    refute inspect(other) =~ "Revise o ano."
+    assert {:ok, _} = parent_submit(f)
+    assert {:ok, %{family_correction: nil}} = portal(f)
+  end
+
   defp observed(f) do
     {:ok, p} = portal(f)
     field = Enum.find(p.fields, &(&1.ref == "application.school_year"))

@@ -1326,6 +1326,25 @@
             "actors"
           ]
         },
+        "handoff": {
+          "type": "object",
+          "properties": {
+            "page": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            },
+            "relationship": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            },
+            "resubmit": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            }
+          },
+          "required": ["page", "relationship", "resubmit"],
+          "additionalProperties": false
+        },
         "actions": {
           "type": "array",
           "items": {

@@ -22,5 +22,11 @@ defmodule InstantflowWeb.FamilyCorrectionComponents do
     """
   end
 
-  def sent_message, do: "Matrícula reenviada. A Secretaria vai revisar os documentos."
+  def saved_message(%{review_label: label}),
+    do: "Alteração salva. Reenvie o registro para a etapa #{label}."
+
+  def saved_message(_), do: "Alteração salva. Reenvie a matrícula para a Secretaria revisar."
+
+  def sent_message(%{review_label: label}), do: "Registro reenviado para a etapa #{label}."
+  def sent_message(_), do: "Matrícula reenviada. A Secretaria vai revisar os documentos."
 end

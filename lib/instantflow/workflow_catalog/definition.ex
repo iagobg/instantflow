@@ -21,7 +21,8 @@ defmodule Instantflow.WorkflowCatalog.Definition do
          :ok <- Instantflow.WorkflowCatalog.Corrections.validate(definition),
          :ok <- Instantflow.WorkflowCatalog.FinanceSurfaces.validate(definition),
          :ok <- Instantflow.WorkflowCatalog.Communications.validate(definition),
-         :ok <- Instantflow.WorkflowCatalog.ParticipantPages.validate(definition) do
+         :ok <- Instantflow.WorkflowCatalog.ParticipantPages.validate(definition),
+         :ok <- Instantflow.WorkflowCatalog.CorrectionHandoffs.validate(definition) do
       :ok
     end
   rescue
@@ -199,7 +200,7 @@ defmodule Instantflow.WorkflowCatalog.Definition do
   defp valid_transition?(t) do
     props?(
       t,
-      ~w(key label from to actors required_fields require_reason kind disallow_requester finance_sensitive history_visibility actions guard department_binding finance calculation requires_calculation reset)
+      ~w(key label from to actors required_fields require_reason kind disallow_requester finance_sensitive history_visibility actions guard department_binding finance calculation requires_calculation reset handoff)
     ) and label?(t["label"]) and
       is_list(t["actors"]) and t["actors"] != [] and
       Enum.all?(

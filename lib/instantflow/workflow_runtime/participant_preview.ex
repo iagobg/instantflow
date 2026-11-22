@@ -6,23 +6,8 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPreview do
     page = Instantflow.WorkflowCatalog.ParticipantPages.find(definition, params["page"])
     role = params["role"]
     stage = params["stage"]
-    roles = Enum.map(definition["role_requirements"], & &1["key"])
-    actor = %Instantflow.Identity.Membership{id: -1, user_id: -1, role: role, department_id: -1}
-
-    ticket = %Instantflow.WorkflowRuntime.Ticket{
-      id: -1,
-      requester_id: -2,
-      stage: stage,
-      assigned_department_id: -1
-    }
-
-    version = %{
-      definition: definition,
-      bindings: %{
-        "roles" => Map.new(roles, &{&1, [&1]}),
-        "departments" => Map.new(definition["bindings"], &{&1["key"], -1})
-      }
-    }
+    {actor, ticket, version} = snapshot(definition, role, stage, nil)
+    roles = Map.keys(version.bindings["roles"])
 
     facts = %{
       relationships:
@@ -79,5 +64,53 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPreview do
     else
       %{allowed?: false, fields: [], documents: [], actions: [], status: nil, messages: []}
     end
+  end
+
+  def reviewer_fields(definition, edge) do
+    [reviewer] = edge["actors"]
+
+    {actor, ticket, version} =
+      snapshot(definition, reviewer["role"], edge["from"], reviewer["department_binding"])
+
+    facts = %{relationships: [], assignments: []}
+
+    for section <- definition["sections"],
+        Policy.section?(actor, ticket, version, section, :read, facts),
+        field <- section["fields"],
+        do: field["label"]
+  end
+
+  defp snapshot(definition, role, stage, department) do
+    departments =
+      definition["bindings"]
+      |> Enum.filter(&(&1["type"] == "department"))
+      |> Enum.with_index(1)
+      |> Map.new(fn {binding, index} ->
+        {binding["key"], if(department, do: -index, else: -1)}
+      end)
+
+    actor = %Instantflow.Identity.Membership{
+      id: -1,
+      user_id: -1,
+      role: role,
+      department_id: Map.get(departments, department, -1)
+    }
+
+    ticket = %Instantflow.WorkflowRuntime.Ticket{
+      id: -1,
+      requester_id: -2,
+      stage: stage,
+      assigned_department_id: departments[definition["assignment"]["department_binding"]]
+    }
+
+    version = %{
+      definition: definition,
+      bindings: %{
+        "roles" => Map.new(definition["role_requirements"], &{&1["key"], [&1["key"]]}),
+        "departments" => departments
+      }
+    }
+
+    {actor, ticket, version}
   end
 end

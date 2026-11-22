@@ -485,7 +485,7 @@ defmodule Instantflow.WorkflowCatalog.Authoring do
         "guard" => guard(v, d)
       })
 
-    item = Map.merge(Map.take(old, ~w(calculation requires_calculation)), item)
+    item = Map.merge(Map.take(old, ~w(calculation requires_calculation handoff)), item)
     item = if old["finance"], do: Map.put(item, "finance", old["finance"]), else: item
 
     item =

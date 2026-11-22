@@ -326,7 +326,7 @@ defmodule InstantflowWeb.ParticipantLive do
     {:noreply,
      socket
      |> DetailReceipt.settled(submitted)
-     |> put_flash(:error, "Envie ou remova o arquivo selecionado antes de reenviar a matrícula.")}
+     |> put_flash(:error, "Envie ou remova o arquivo selecionado antes de reenviar.")}
   end
 
   def handle_event("transition", %{"action" => params} = submitted, socket) do
@@ -371,7 +371,12 @@ defmodule InstantflowWeb.ParticipantLive do
         socket =
           if socket.assigns.data.family_correction &&
                params["edge"] == socket.assigns.data.family_correction.resubmit do
-            assign(socket, :correction_feedback, {:sent, socket.assigns.data.stage_revision + 1})
+            assign(
+              socket,
+              :correction_feedback,
+              {:sent, socket.assigns.data.stage_revision + 1,
+               FamilyCorrectionComponents.sent_message(socket.assigns.data.family_correction)}
+            )
           else
             socket
           end
@@ -389,6 +394,20 @@ defmodule InstantflowWeb.ParticipantLive do
   end
 
   def handle_event("upload", %{"upload" => params}, socket) do
+    case uploaded_entries(socket, :document) do
+      {[_ | _], []} ->
+        save_document(socket, params)
+
+      {_, [_ | _]} ->
+        {:noreply,
+         put_flash(socket, :error, "Aguarde o carregamento do arquivo e tente novamente.")}
+
+      {[], []} ->
+        {:noreply, put_flash(socket, :error, "Selecione um arquivo para enviar.")}
+    end
+  end
+
+  defp save_document(socket, params) do
     results =
       consume_uploaded_entries(socket, :document, fn %{path: path}, entry ->
         result =
@@ -859,14 +878,17 @@ defmodule InstantflowWeb.ParticipantLive do
             {@data.status}
           </p>
           <p
-            :if={@data.status && @correction_feedback == {:sent, @data.stage_revision}}
+            :if={
+              @data.status &&
+                match?({:sent, rev, _} when rev == @data.stage_revision, @correction_feedback)
+            }
             id="participant-correction-sent"
             tabindex="-1"
             phx-mounted={JS.focus()}
             role="status"
             class="flash info"
           >
-            {FamilyCorrectionComponents.sent_message()}
+            {elem(@correction_feedback, 2)}
           </p>
           <FamilyCorrectionComponents.instructions
             :if={@data.family_correction}
@@ -882,7 +904,7 @@ defmodule InstantflowWeb.ParticipantLive do
               id="participant-correction-saved"
               role="status"
             >
-              Alteração salva. Reenvie a matrícula para a Secretaria revisar.
+              {FamilyCorrectionComponents.saved_message(@data.family_correction)}
             </p>
             <.action_controls {assigns} />
           </FamilyCorrectionComponents.instructions>
@@ -1054,6 +1076,7 @@ defmodule InstantflowWeb.ParticipantLive do
             >Remover seleção</button>
             <button
               id="participant-upload-submit"
+              disabled={@uploads.document.entries == []}
               class="btn"
               data-authoritative
               phx-disable-with="Enviando…"
@@ -1120,7 +1143,7 @@ defmodule InstantflowWeb.ParticipantLive do
       Salve ou descarte os campos pendentes antes de avançar.
     </p>
     <p :if={@pending_file?} id="participant-file-pending" role="status">
-      Envie ou remova o arquivo selecionado antes de reenviar a matrícula.
+      Envie ou remova o arquivo selecionado antes de reenviar.
     </p>
     <fieldset
       :if={@has_actions?}

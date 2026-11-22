@@ -63,7 +63,7 @@ defmodule Instantflow.WorkflowRuntime.History do
     history = page(events, :revision, Keyword.get(options, :history_before))
 
     %{
-      history: redact_family_corrections(history, scope, version),
+      history: redact_family_corrections(history, scope, ticket, version, facts),
       deliveries:
         page(deliveries_query(events, ticket), :id, Keyword.get(options, :deliveries_before))
     }
@@ -71,34 +71,40 @@ defmodule Instantflow.WorkflowRuntime.History do
 
   # The audit stores the reviewer's note. The participant handoff has its own
   # current-cycle projection and must never fall back to a historical reason.
-  defp redact_family_corrections(history, scope, version) do
+  defp redact_family_corrections(history, scope, ticket, version, facts) do
     corrections =
       for edge <- version.definition["transitions"],
           FamilyCorrections.requested?(version, edge),
-          into: MapSet.new(),
-          do: edge["key"]
+          into: %{},
+          do: {edge["key"], edge}
 
-    if MapSet.size(corrections) == 0 do
+    if map_size(corrections) == 0 do
       history
     else
-      # A staff member may have access only as a relative. An external member
-      # may also have a workspace grant. Require both internal and workspace access.
-      internal? =
+      staff? =
         scope.role in ["admin", "staff"] and ParticipantPolicy.staff_workspace?(scope, version)
 
-      %{history | rows: Enum.map(history.rows, &redact_event(&1, corrections, internal?))}
-    end
-  end
+      rows =
+        Enum.map(history.rows, fn event ->
+          case corrections[event.operation] do
+            nil ->
+              event
 
-  defp redact_event(event, corrections, internal?) do
-    if event.operation in corrections do
-      %{
-        event
-        | details: Map.delete(event.details || %{}, "family_instruction"),
-          reason: if(internal?, do: event.reason)
-      }
-    else
-      event
+            edge ->
+              reviewer? =
+                staff? and
+                  (is_nil(edge["handoff"]) or event.actor_id == scope.user_id or
+                     Enum.any?(edge["actors"], &Policy.actor?(scope, ticket, version, &1, facts)))
+
+              %{
+                event
+                | details: Map.delete(event.details || %{}, "family_instruction"),
+                  reason: if(reviewer?, do: event.reason)
+              }
+          end
+        end)
+
+      %{history | rows: rows}
     end
   end
 

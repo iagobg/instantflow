@@ -29,7 +29,11 @@ defmodule InstantflowWeb.EnrollmentLiveTest do
         %{name: "documento.pdf", content: pdf(), type: "application/pdf"}
       ])
 
-    assert render_upload(file, "documento.pdf")
+    assert render_upload(file, "documento.pdf", 50)
+    view |> form("#participant-upload") |> render_submit()
+    assert has_element?(view, "#flash-error", "Aguarde o carregamento")
+    assert PrivateDocuments.list(f.parent, f.enrollment.id) == []
+    assert render_upload(file, "documento.pdf", 50)
     view |> form("#participant-upload") |> render_submit()
     [doc] = PrivateDocuments.list(f.parent, f.enrollment.id)
     assert has_element?(view, "#participant-documents #documents-#{doc.id}")

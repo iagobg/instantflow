@@ -1,9 +1,11 @@
 defmodule Instantflow.WorkflowRuntime.FamilyCorrections do
-  @moduledoc "Family-facing instructions for an enrollment's current correction and resubmission."
+  @moduledoc "Participant-facing instructions for the current correction and its declared return path."
   import Ecto.Query
   alias Instantflow.Repo
-  alias Instantflow.WorkflowCatalog.ParticipantPages
+  alias Instantflow.WorkflowCatalog.{CorrectionHandoffs, ParticipantPages}
   alias Instantflow.WorkflowRuntime.{Event, Policy}
+
+  def requested?(_version, %{"kind" => "correction", "handoff" => %{}}), do: true
 
   def requested?(version, %{
         "kind" => "correction",
@@ -11,7 +13,7 @@ defmodule Instantflow.WorkflowRuntime.FamilyCorrections do
         "to" => correction
       }) do
     Enum.any?(ParticipantPages.pages(version.definition), fn page ->
-      Enum.any?(return_edges(version, page, correction, review))
+      Enum.any?(return_edges(version, page, correction, review, "family"))
     end)
   end
 
@@ -47,40 +49,31 @@ defmodule Instantflow.WorkflowRuntime.FamilyCorrections do
         page
       )
       when is_binary(review) do
-    spec = page["participant"]
-
-    with true <-
-           Enum.any?(
-             spec["audience"],
-             &(family?(&1) && Policy.actor?(scope, ticket, version, &1))
-           ),
-         edge when not is_nil(edge) <-
-           Enum.find(return_edges(version, page, ticket.stage, review), fn edge ->
-             Policy.transition?(scope, ticket, version, edge) and
-               Enum.any?(
-                 edge["actors"],
-                 &(family?(&1) && Policy.actor?(scope, ticket, version, &1))
-               )
+    transitions = version.definition["transitions"]
+    # A save may follow the handoff. Only the transition that actually opened
+    # this cycle can release its instruction when routes share a pair of stages.
+    with true <- page["participant"]["status"],
+         {operation, instruction} <- latest_transition(ticket, transitions),
+         %{"kind" => "correction", "from" => ^review, "to" => to} = correction
+         when to == ticket.stage <- Enum.find(transitions, &(&1["key"] == operation)),
+         {_, back} <-
+           Enum.find(routes(version, page, correction), fn {relationship, back} ->
+             Policy.transition?(scope, ticket, version, back) and
+               Enum.all?([page["participant"]["audience"], back["actors"]], fn actors ->
+                 Enum.any?(
+                   actors,
+                   &(CorrectionHandoffs.recipient?(&1, relationship) and
+                       Policy.actor?(scope, ticket, version, &1))
+                 )
+               end)
            end) do
-      # A save, upload or assignment may follow the transition. Resolve the latest
-      # actual stage transition, including legacy cycles with no public instruction.
-      keys = Enum.map(version.definition["transitions"], & &1["key"])
+      result = %{instruction: instruction, resubmit: back["key"]}
 
-      latest =
-        Repo.one(
-          from e in Event,
-            where: e.ticket_id == ^ticket.id and e.operation in ^keys,
-            order_by: [desc: e.revision],
-            limit: 1,
-            select: {e.operation, fragment("?->>'family_instruction'", e.details)}
-        )
-
-      with {operation, instruction} <- latest,
-           %{"kind" => "correction", "from" => ^review, "to" => to} when to == ticket.stage <-
-             Enum.find(version.definition["transitions"], &(&1["key"] == operation)) do
-        %{instruction: instruction, resubmit: edge["key"]}
+      if correction["handoff"] do
+        stage = Enum.find(version.definition["stages"], &(&1["key"] == review))
+        Map.put(result, :review_label, stage["label"])
       else
-        _ -> nil
+        result
       end
     else
       _ -> nil
@@ -89,19 +82,47 @@ defmodule Instantflow.WorkflowRuntime.FamilyCorrections do
 
   def current(_, _, _, _), do: nil
 
-  defp return_edges(version, page, from, to) do
-    spec = page["participant"]
+  defp routes(version, page, %{"handoff" => handoff} = correction) do
+    if handoff["page"] == page["key"] do
+      relationship = handoff["relationship"]
 
-    if spec["status"] and Enum.any?(spec["audience"], &family?/1) do
+      for back <- return_edges(version, page, correction["to"], correction["from"], relationship),
+          back["key"] == handoff["resubmit"],
+          do: {relationship, back}
+    else
+      []
+    end
+  end
+
+  # Immutable versions predating explicit handoffs used the family relationship.
+  defp routes(version, page, correction) do
+    for back <- return_edges(version, page, correction["to"], correction["from"], "family"),
+        do: {"family", back}
+  end
+
+  defp return_edges(version, page, from, to, relationship) do
+    spec = page["participant"]
+    recipient? = &CorrectionHandoffs.recipient?(&1, relationship)
+
+    if spec["status"] and Enum.any?(spec["audience"], recipient?) do
       Enum.filter(version.definition["transitions"], fn edge ->
         edge["kind"] == "resubmission" and edge["from"] == from and edge["to"] == to and
-          edge["key"] in spec["actions"] and Enum.any?(edge["actors"], &family?/1)
+          edge["key"] in spec["actions"] and Enum.any?(edge["actors"], recipient?)
       end)
     else
       []
     end
   end
 
-  defp family?(%{"scope" => "participant", "relationship" => "family"}), do: true
-  defp family?(_), do: false
+  defp latest_transition(ticket, transitions) do
+    keys = Enum.map(transitions, & &1["key"])
+
+    Repo.one(
+      from e in Event,
+        where: e.ticket_id == ^ticket.id and e.operation in ^keys,
+        order_by: [desc: e.revision],
+        limit: 1,
+        select: {e.operation, fragment("?->>'family_instruction'", e.details)}
+    )
+  end
 end

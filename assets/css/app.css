@@ -13,6 +13,11 @@
 
 .template-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 .template-section { margin-top: 24px; }
+.handoff-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 1rem; }
+.handoff-sections .form-field { margin-bottom: 0; }
+.handoff-example { min-width: 0; padding: 1rem; background: var(--if-bg); border: 1px solid var(--if-border); border-radius: 8px; overflow-wrap: anywhere; }
+.handoff-example h4 { margin: 0; }
+#handoff-form > button { margin-top: 1rem; }
 .template-items { margin-top: 24px; max-height: 650px; overflow: auto; }
 .template-items .request-row { flex-wrap: wrap; }
 .template-items .request-row > div { min-width: 160px; }
