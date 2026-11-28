@@ -94,6 +94,11 @@ defmodule InstantflowWeb.CoreComponents do
 
   def icon(assigns) do
     paths = %{
+      "hero-plus" => "M12 4.5v15m7.5-7.5h-15",
+      "hero-x-mark" => "m6 18 12-12M6 6l12 12",
+      "hero-chevron-down" => "m19.5 8.25-7.5 7.5-7.5-7.5",
+      "hero-queue-list" =>
+        "M3.75 12h16.5m-16.5 3.75h16.5M4.5 19.5h15a.75.75 0 0 0 .75-.75V9a.75.75 0 0 0-.75-.75h-15a.75.75 0 0 0-.75.75v9.75c0 .414.336.75.75.75ZM6 4.5h12",
       "hero-bars-3" => "M3.75 6.75h16.5M3.75 12h16.5M3.75 17.25h16.5",
       "hero-arrow-right" => "M4 12h16m-6-6 6 6-6 6",
       "hero-squares-2x2" => "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",

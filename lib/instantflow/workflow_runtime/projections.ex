@@ -13,7 +13,7 @@ defmodule Instantflow.WorkflowRuntime.Projections do
   whole projection. No configured view grants underlying record authority.
   """
   import Ecto.Query
-  alias Instantflow.{Repo, Tenant}
+  alias Instantflow.{Presentation, Repo, Tenant}
   alias Instantflow.WorkflowCatalog.Version
   alias Instantflow.WorkflowRuntime.{ConfiguredQueries, PolicyQuery, Section, Ticket}
 
@@ -212,6 +212,13 @@ defmodule Instantflow.WorkflowRuntime.Projections do
         query =
           if filters["type"] == "board" do
             where(query, [declared_view: view], fragment("?->>'type'", view.value) == "board")
+          else
+            query
+          end
+
+        query =
+          if key = filters["view_key"] do
+            where(query, [declared_view: view], fragment("?->>'key'", view.value) == ^key)
           else
             query
           end
@@ -711,9 +718,19 @@ defmodule Instantflow.WorkflowRuntime.Projections do
               values = Map.get(sections, {ticket.id, section_key})
               field = fields[ref]
 
-              if values,
-                do: [%{key: ref, label: field["label"], value: values[field_key]}],
-                else: []
+              if values do
+                [
+                  %{
+                    key: ref,
+                    label: Presentation.read_label(field),
+                    type: field["type"],
+                    currency: field["currency"],
+                    value: values[field_key]
+                  }
+                ]
+              else
+                []
+              end
           end)
 
         {date_kind, date} = calendar_date(view, fields, sections, ticket.id, cells)
@@ -778,8 +795,8 @@ defmodule Instantflow.WorkflowRuntime.Projections do
       columns:
         rows
         |> Enum.flat_map(& &1.cells)
-        |> Enum.uniq_by(& &1.key)
-        |> Enum.map(&Map.take(&1, [:key, :label])),
+        |> Enum.uniq_by(&{&1.key, &1[:currency]})
+        |> Enum.map(&Map.take(&1, [:key, :label, :currency, :type])),
       stages:
         result.counts
         |> Enum.sort()

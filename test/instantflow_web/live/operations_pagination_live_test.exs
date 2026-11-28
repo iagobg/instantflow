@@ -41,10 +41,10 @@ defmodule InstantflowWeb.OperationsPaginationLiveTest do
     {:ok, view, _} =
       live(login(build_conn(), f.actor), "/o/horizonte/processos/#{version.workflow_id}")
 
-    assert has_element?(view, "#resource-browser-count", "31 resultado(s)")
+    assert has_element?(view, "#resource-browser-count", "31 resultados")
     view |> element("#resource-browser-next") |> render_click()
     view |> form("#resource-browser-filters", browse: %{query: "Posto 30"}) |> render_submit()
-    assert has_element?(view, "#resource-browser-count", "1 resultado(s)")
+    assert has_element?(view, "#resource-browser-count", "1 resultado")
 
     view
     |> form("#open-visit-form",
@@ -57,10 +57,10 @@ defmodule InstantflowWeb.OperationsPaginationLiveTest do
     |> render_submit()
 
     assert has_element?(view, "#active-visit", "Posto 30")
-    view |> form("#catalog-items-filters", browse: %{query: "agua mineral"}) |> render_submit()
-    assert has_element?(view, "#catalog-items-count", "1 resultado(s)")
+    render_hook(view, "search-items", %{query: "agua mineral"})
+    assert has_element?(view, "#product-picker-source [data-name='Água mineral']")
     view |> element("#quick_products-#{water["id"]}") |> render_click()
-    view |> form("#catalog-items-filters", browse: %{query: "Produto 1"}) |> render_submit()
+    render_hook(view, "search-items", %{query: "Produto 1"})
     assert has_element?(view, "#cart-total", "R$ 4,00")
 
     view
@@ -89,7 +89,7 @@ defmodule InstantflowWeb.OperationsPaginationLiveTest do
       Instantflow.TimestampProbe.capture(fn -> render_click(view, "reconcile", %{}) end)
 
     assert timestamp_queries == 1
-    assert has_element?(view, "#batch-browser-count", "12 resultado(s)")
+    assert has_element?(view, "#batch-browser-count", "12 resultados")
     view |> element("#batch-browser-next") |> render_click()
     last = Operations.visit(f.actor, session.id, version.workflow_id, %{"batches_page" => "2"})
     assert length(last.batches) == 2

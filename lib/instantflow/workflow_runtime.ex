@@ -154,6 +154,12 @@ defmodule Instantflow.WorkflowRuntime do
 
     keys = Enum.map(readable, & &1["key"])
 
+    readable_fields =
+      for section <- readable,
+          field <- section["fields"],
+          into: MapSet.new(),
+          do: section["key"] <> "." <> field["key"]
+
     pages = Instantflow.WorkflowRuntime.History.pages(scope, ticket, version, options, facts)
 
     directory =
@@ -219,7 +225,15 @@ defmodule Instantflow.WorkflowRuntime do
            &(not archived? and Policy.transition?(scope, ticket, version, &1, facts))
          )
          |> Enum.map(fn edge ->
+           amount = get_in(edge, ["finance", "amount_field"])
+
            Map.take(edge, ~w(key label require_reason kind))
+           |> Map.put("resets_work", not is_nil(edge["reset"]))
+           |> Map.put("amount_field", if(MapSet.member?(readable_fields, amount), do: amount))
+           |> Map.put(
+             "required_fields",
+             Enum.filter(edge["required_fields"] || [], &MapSet.member?(readable_fields, &1))
+           )
            |> Map.put("family_instruction", FamilyCorrections.requested?(version, edge))
          end),
        calculations: Instantflow.Calculations.statuses(scope, ticket, version, facts),

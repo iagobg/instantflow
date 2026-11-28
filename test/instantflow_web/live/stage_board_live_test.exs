@@ -324,8 +324,8 @@ defmodule InstantflowWeb.StageBoardLiveTest do
     {:ok, requests, _} = live(conn, ~p"/o/horizonte/solicitacoes")
 
     requests
-    |> form("#configured-view-form", view: %{key: "#{f.version.workflow_id}:board"})
-    |> render_submit()
+    |> element("#queue-view-#{f.version.workflow_id}-board")
+    |> render_click()
 
     assert_redirect(requests, ~p"/o/horizonte/processos/#{f.version.workflow_id}?view=board")
     {:ok, board, _} = live(conn, ~p"/o/horizonte/processos/#{f.version.workflow_id}?view=board")
@@ -444,7 +444,12 @@ defmodule InstantflowWeb.StageBoardLiveTest do
       record |> element("#record-back-process") |> render_click() |> follow_redirect(conn)
 
     assert has_element?(restored, "#record_presentations-old_20[aria-pressed='true']")
-    assert has_element?(restored, "#record-view-browser-count", "Página 2 de 2")
+
+    assert has_element?(
+             restored,
+             "#record-view-browser-pagination #record-view-browser-page",
+             "Página 2 de 2"
+           )
   end
 
   test "a configured list supplies the default board and retains its original bookmark", %{

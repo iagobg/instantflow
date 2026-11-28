@@ -39,6 +39,8 @@ defmodule InstantflowWeb.AuthoringPanels do
     ~H"""
     <section
       class="card template-section"
+      data-editor-panel="workspace-configuration"
+      tabindex="-1"
       id="workspace-configuration"
     >
       <h2>Páginas e visualizações</h2>

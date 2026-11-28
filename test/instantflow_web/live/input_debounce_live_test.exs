@@ -14,7 +14,7 @@ defmodule InstantflowWeb.InputDebounceLiveTest do
     view |> form("#section-form-request", section: values()) |> render_change()
     assert has_element?(view, "#section-request-summary[phx-debounce='250']")
     assert has_element?(view, "#section-request-justification[phx-debounce='250']")
-    assert has_element?(view, "#transition-submit[disabled]")
+    assert has_element?(view, "#review-submit[disabled]")
 
     final = Map.put(values(), "summary", "Final text before the debounce fires")
     view |> form("#section-form-request", section: final) |> render_submit()
@@ -36,6 +36,7 @@ defmodule InstantflowWeb.InputDebounceLiveTest do
     f = workflow_fixture()
     id = create_ticket(f)
     {:ok, view, _} = live(login(conn, f.requester), ~p"/o/horizonte/solicitacoes/#{id}")
+    view |> element("#review-cancel_draft") |> render_click()
     assert has_element?(view, "#transition-form textarea[phx-debounce='250']")
 
     view

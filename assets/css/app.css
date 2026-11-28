@@ -1,6 +1,9 @@
 @import "./tokens.css";
 @import "./stage-board.css";
 @import "./workflow-graph.css";
+@import "./request-queue.css";
+@import "./operating-surfaces.css";
+@import "./directory-editor.css";
 
 /* Keep each stage recognizable across board, map and list views. */
 [data-stage-tone="0"] { --stage-ink: #7889ac; }
@@ -654,8 +657,41 @@ footer {
 
 .process-page-tabs { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
 .process-page-tabs [aria-current="page"] { border-color: var(--if-accent-text); color: var(--if-accent-text); }
-#process-records dl > div { display: flex; gap: 12px; margin: 6px 0; }
-#process-records dt { font-weight: 600; }
+/* Keep tabular comparisons aligned; reflow each row on a narrow screen. */
+.process-list-panel { min-width: 0; margin-block: 1rem; }
+.list-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.list-heading h2 { margin: 0; }
+.record-list-filters { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem; margin-block: .6rem; }
+.record-list-filters > .form-field { flex: 0 1 18rem; margin: 0; min-width: 0; }
+.record-list-filters > .form-field label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+#record-list-criteria { min-width: 0; }
+#record-list-criteria[open] { flex-basis: 100%; }
+#record-list-criteria summary { color: var(--if-accent-text); cursor: pointer; padding: .5rem .25rem; overflow-wrap: anywhere; }
+#record-list-criteria > div { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; padding-bottom: .5rem; }
+#record-list-criteria .form-field { margin: 0; min-width: 0; max-width: 100%; }
+.process-table-region { max-width: 100%; overflow-x: auto; scroll-margin-block-start: .75rem; }
+.process-record-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.process-record-table :is(td,th) { padding: .5rem .65rem; text-align: start; border-bottom: 1px solid var(--if-border); vertical-align: middle; }
+.process-record-table th { font-size: .8125rem; color: var(--if-text-muted); }
+.process-record-table td { overflow-wrap: anywhere; min-width: 6rem; }
+.process-record-table small { display: block; color: var(--if-text-muted); }
+.process-record-table [data-currency="BRL"] { text-align: end; font-variant-numeric: tabular-nums; }
+.process-record-table td[data-currency="BRL"] { white-space: nowrap; }
+.process-record-table a { display: inline-flex; align-items: center; min-height: 2rem; font-weight: 650; }
+.process-record-table .record-field-label { display: none; }
+.focus-results-heading:focus { position: static; width: auto; height: auto; clip: auto; clip-path: none; margin: .5rem 0; overflow: visible; }
+@media (max-width: 720px) {
+  .record-list-filters > .form-field { flex: 1 1 8rem; }
+  .process-record-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .process-record-table, .process-record-table tbody { display: block; }
+  .process-record-table tr { display: grid; grid-template-columns: minmax(0,1fr) minmax(6rem,auto); align-items: baseline; gap: .15rem .65rem; border-block-start: 1px solid var(--if-border); padding: .4rem .25rem .6rem; }
+  .process-record-table td { display: block; min-width: 0; padding: 0; border: 0; }
+  .process-record-table .record-stage { text-align: end; color: var(--if-text-muted); }
+  .process-record-table td:nth-child(n+3) { grid-column: 1 / -1; }
+  .process-record-table td[data-description] { grid-column: 1; }
+  .process-record-table td[data-currency="BRL"] { grid-column: 2; }
+  .process-record-table td .record-field-label { display: block; color: var(--if-text-muted); font-size: .75rem; white-space: normal; }
+}
 
 /* Published flow keeps a distinct current-stage marker and a full-text alternative. */
 .flow-stage-list { padding-left: 24px; }
@@ -795,3 +831,29 @@ footer {
 .family-correction p { margin: 6px 0 12px; }
 #family-correction-instruction { white-space: pre-line; }
 .family-correction #participant-action-controls { margin: 0; padding: 0; border: 0; }
+
+/* Keep a collection's total with its title and page position with its controls. */
+.collection-title > :is(h1, h2), #destination-directory .collection-title > h2 {
+  display: inline;
+  margin: 0;
+}
+.collection-title > .collection-count { margin-inline-start: .5rem; }
+#destination-directory section > .collection-title { margin-bottom: .6rem; }
+.collection-count, .collection-note, .collection-pagination > span {
+  color: var(--if-text-muted);
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+}
+.collection-count { display: inline-block; white-space: nowrap; }
+.collection-note { margin: .35rem 0 .75rem; }
+.collection-pagination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem .5rem;
+  margin-block: .75rem;
+}
+.collection-pagination > span { white-space: nowrap; }
+@media (max-width: 600px) {
+  .collection-pagination .btn { min-height: 44px; padding-inline: .625rem; }
+}

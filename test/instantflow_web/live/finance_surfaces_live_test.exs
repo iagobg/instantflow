@@ -64,16 +64,34 @@ defmodule InstantflowWeb.FinanceSurfacesLiveTest do
         ~p"/o/horizonte/processos/#{version.workflow_id}"
       )
 
-    assert has_element?(page, "#process-finance-summary", "Disponível: 10000")
+    assert has_element?(page, "#process-finance-accounts .available dd", "R$ 100,00")
     assert has_element?(page, "#process-finance-allocation")
     refute has_element?(page, "#process-finance-account")
 
+    for invalid <- ["0", "93.02,50", "9.302,505", "10.000.000.000,01"] do
+      page
+      |> form("#process-finance-allocation",
+        finance_allocation: %{account_id: f.account.id, reais: invalid, reason: "Revisar"}
+      )
+      |> render_submit()
+
+      refute has_element?(page, "#process-finance-allocate")
+    end
+
     page
     |> form("#process-finance-allocation",
-      finance_allocation: %{account_id: f.account.id, amount: "500", reason: "Alocação sintética"}
+      finance_allocation: %{
+        account_id: f.account.id,
+        reais: "9.302,50",
+        reason: "Alocação sintética"
+      }
     )
     |> render_submit()
 
-    assert has_element?(page, "#process-finance-summary", "Disponível: 10500")
+    assert has_element?(page, "#finance-allocation-review", "R$ 9.302,50")
+    assert has_element?(page, "#process-finance-accounts .available dd", "R$ 100,00")
+    page |> element("#process-finance-allocate") |> render_click()
+
+    assert has_element?(page, "#process-finance-accounts .available dd", "R$ 9.402,50")
   end
 end

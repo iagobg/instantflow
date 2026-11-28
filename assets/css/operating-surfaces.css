@@ -1,0 +1,82 @@
+/* Repeated work uses an aligned list, with editors attached to their subject. */
+#team-directory { max-width: 72rem; min-width: 0; }
+#team-directory h1, #team-directory h2, #team-directory h3 { margin: 0; }
+#team-directory > h2 { margin: 1.5rem 0 .75rem; }
+#team-directory summary, .visit-disclosure > summary, #visit-navigation summary,
+#visit-order summary, #process-finance-setup summary, #other-case-actions summary {
+  cursor: pointer; color: var(--if-accent-text); font-weight: 600;
+}
+#team-invitation { margin: .5rem 0 1rem; }
+#team-invitation > summary, #process-finance-setup summary, .visit-disclosure > summary,
+#other-case-actions summary, #visit-navigation summary, #visit-order summary { padding: .5rem 0; }
+#team-invitation form { max-width: 36rem; }
+#staff { border-block-start: 1px solid var(--if-border); }
+#staff article { border-block-end: 1px solid var(--if-border); }
+#staff summary {
+  display: grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr) auto; align-items: center;
+  gap: .35rem 1rem; padding: .65rem .4rem; color: var(--if-text); list-style: none;
+}
+#staff summary::-webkit-details-marker { display: none; }
+#staff summary:hover, #staff details[open] > summary { background: var(--if-surface); }
+.member-identity, .member-role { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.member-identity small, .member-role { color: var(--if-text-muted); font-weight: 400; }
+.member-count { display: inline-flex; align-items: center; gap: .35rem; color: var(--if-accent-text); }
+.member-count svg, .decision-actions svg { width: 1rem; height: 1rem; }
+#staff details[open] .member-count svg { transform: rotate(180deg); }
+.member-editor { margin: 0 0 .75rem; padding: 1rem; border-inline-start: 3px solid var(--if-accent-border); background: var(--if-surface); overflow-wrap: anywhere; }
+.member-grant { display: flex; align-items: center; justify-content: space-between; gap: .75rem; border-block-end: 1px solid var(--if-border); padding: .3rem 0; }
+.member-grant .btn { min-height: 2.25rem; flex: none; white-space: nowrap; }
+.grant-fields, .finance-fields { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-block: 1rem; }
+.grant-fields > .form-field, .finance-fields > .form-field { flex: 1 1 11rem; min-width: 0; margin: 0; }
+#process-finance-summary, #process-finance-setup { margin: 1rem 0; }
+#process-finance-summary h2, #process-finance-summary h3, #process-finance-setup h2 { margin: 0; }
+#process-finance-summary > p { margin: .25rem 0 1rem; }
+#process-finance-accounts article { padding: .8rem 0 0; border-top: 1px solid var(--if-border); }
+.finance-balances { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(9.5rem,100%),1fr)); gap: .5rem 1rem; margin: .75rem 0 0; }
+.finance-balances div { text-align: end; min-width: 0; }
+.finance-balances dt, #case-decision-evidence dt, .order-heading p { color: var(--if-text-muted); font-size: .8125rem; }
+.finance-balances dd { margin: .25rem 0 0; font-size: 1rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.finance-balances .available dd { font-weight: 700; }
+#finance-allocation-review { max-width: 48rem; overflow-wrap: anywhere; }
+#finance-allocation-review strong { font-variant-numeric: tabular-nums; }
+#active-visit.card { margin: 0 0 1rem; padding: 0; background: transparent; border: 0; box-shadow: none; }
+#active-visit h1 { margin: .15rem 0; }
+#active-visit p { margin: .25rem 0; }
+#active-visit .visit-context { font-size: .875rem; }
+#visit-order h2, #visit-order h3 { margin: 0; }
+.order-heading, .decision-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 1rem; justify-content: space-between; }
+.order-heading p { margin: 0; }
+.order-heading strong { display: inline-block; color: var(--if-text); font-size: 1rem; font-variant-numeric: tabular-nums; }
+#add-item-form { display: grid; grid-template-columns: minmax(0,1fr) minmax(5rem,7rem) auto; align-items: start; margin: 1rem 0 .5rem; }
+#entry-catalog { min-width: 0; }
+#entry-catalog #catalog-items-count { font-size: .8125rem; margin: .25rem 0; }
+#add-item-form .form-field:has(input[type=hidden]) { display: none; }
+#add-item-form #product-suggestions { position: static; max-height: 12rem; box-shadow: none; }
+#item-notes { grid-column: 1 / -1; grid-row: 2; }
+#add-item { align-self: start; margin-top: 1.35rem; }
+.visit-disclosure { margin: 1rem 0; }
+#case-decision-evidence { display: flex; align-items: start; flex-wrap: wrap; gap: .75rem 1.5rem; margin: .65rem 0 1rem; }
+#case-decision-evidence div { min-width: 0; flex: 1 1 12rem; }
+#case-decision-evidence dt a { color: var(--if-text-muted); text-decoration: underline; text-underline-offset: .18em; }
+#case-decision-evidence dd { margin: .2rem 0 0; color: var(--if-text); overflow-wrap: anywhere; }
+#case-decision-evidence dd.evidence-excerpt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+#case-action-summary .decision-actions { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem 1rem; }
+#other-case-actions[open] > div { display: flex; flex-wrap: wrap; gap: .5rem; }
+#case-action-summary #transition-form { border-top: 1px solid var(--if-border); padding-top: .75rem; max-width: 48rem; }
+#case-action-summary #transition-form h3 { margin: 0 0 .75rem; }
+@media (max-width: 650px) {
+  #staff summary { grid-template-columns: minmax(0,1fr) auto; }
+  .member-role { grid-row: 2; }
+  .member-count { grid-column: 2; grid-row: 1 / 3; font-size: .8125rem; }
+  .member-editor { padding: .75rem; }
+  .grant-fields, .finance-fields { display: grid; grid-template-columns: minmax(0,1fr); }
+  .finance-balances { display: block; }
+  .finance-balances div { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: .25rem 0; }
+  .finance-balances dd { margin: 0; }
+  #visit-order.card { padding: 1rem; }
+  #add-item-form { grid-template-columns: minmax(0,1fr) auto; }
+  #entry-catalog { grid-column: 1 / -1; }
+  #item-notes { grid-row: 3; }
+  #add-item { grid-column: 2; grid-row: 2; }
+  #case-decision-evidence { display: grid; gap: .5rem; }
+}

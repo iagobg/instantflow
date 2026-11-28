@@ -1,6 +1,7 @@
 defmodule InstantflowWeb.ParticipantLive do
   use InstantflowWeb, :live_view
   import InstantflowWeb.FieldInput, only: [field_input: 1]
+  import InstantflowWeb.PaginationControls, only: [collection_count: 1, page_nav: 1]
   alias Instantflow.WorkflowRuntime.{ParticipantBoards, ParticipantPages}
   alias InstantflowWeb.ParticipantBoardComponents, as: Board
   alias Instantflow.{Delivery, Presentation, WorkflowRuntime}
@@ -34,6 +35,7 @@ defmodule InstantflowWeb.ParticipantLive do
        workflow_id: number(params["workflow_id"]),
        page_key: params["page_key"],
        record_id: number(params["id"]),
+       record_navigation: InstantflowWeb.RecordNavigation.context(params["context"]),
        board: nil,
        filters: %{},
        match: nil,
@@ -178,7 +180,10 @@ defmodule InstantflowWeb.ParticipantLive do
   end
 
   def handle_event("page", %{"page" => page}, socket),
-    do: {:noreply, patch_board(socket, Map.put(socket.assigns.filters, "page", page))}
+    do:
+      {:noreply,
+       patch_board(socket, Map.put(socket.assigns.filters, "page", page))
+       |> push_event("results-focus", %{id: "participant-results"})}
 
   def handle_event("find-participant-ticket", %{"find" => %{"query" => query}}, socket),
     do: {:noreply, patch_board(socket, Map.put(socket.assigns.filters, "query", query))}
@@ -832,8 +837,23 @@ defmodule InstantflowWeb.ParticipantLive do
             workflow_id={@workflow_id}
           />
         <% else %>
-          <p id="participant-count">{@total} registro(s) disponível(is)</p>
-          <div id="participant-records" phx-update="stream">
+          <div
+            id="participant-results"
+            role="group"
+            aria-label="Registros compartilhados"
+            tabindex="-1"
+          >
+            <p :if={@total == 0} id="participant-empty" role="status">
+              Nenhum registro disponível para você.
+            </p>
+            <.collection_count
+              :if={@total > 0}
+              id="participant-count"
+              total={@total}
+              nouns={~w(registro registros)}
+            />
+          </div>
+          <div id="participant-records" data-results-focus="participant-results" phx-update="stream">
             <article :for={{dom_id, row} <- @streams.records} id={dom_id} class="card">
               <h2>{row.label} · #{row.id}</h2><p :if={row.status}>{row.status}</p>
               <.link
@@ -842,35 +862,38 @@ defmodule InstantflowWeb.ParticipantLive do
               >Abrir</.link>
             </article>
           </div>
-          <nav :if={@pages > 1} id="participant-pagination">
-            <button
-              id="participant-previous"
-              phx-click="page"
-              phx-value-page={@page - 1}
-              disabled={@page <= 1}
-            >Anterior</button>
-            <span>{@page} / {@pages}</span>
-            <button
-              id="participant-next"
-              phx-click="page"
-              phx-value-page={@page + 1}
-              disabled={@page >= @pages}
-            >Próxima</button>
-          </nav>
+          <.page_nav
+            id="participant"
+            focus="participant-results"
+            label="Páginas de registros compartilhados"
+            page={@page}
+            pages={@pages}
+            event="page"
+          />
         <% end %>
       <% else %>
         <.link
           :if={@data}
           id="participant-return"
           navigate={
-            Board.path(
-              @current_scope,
-              @workflow_id,
-              @page_key,
-              Map.put(@filters, "focus", @record_id)
-            )
+            if @record_navigation["source"] == "queue" do
+              InstantflowWeb.RecordNavigation.return_path(
+                @current_scope,
+                @workflow_id,
+                @record_navigation
+              )
+            else
+              Board.path(
+                @current_scope,
+                @workflow_id,
+                @page_key,
+                Map.put(@filters, "focus", @record_id)
+              )
+            end
           }
-        >Voltar aos meus registros</.link>
+        >{if @record_navigation["source"] == "queue",
+          do: "Voltar às solicitações",
+          else: "Voltar aos meus registros"}</.link>
         <section :if={@data} id="participant-record" class="card">
           <h2>Registro #{@record_id}</h2><p :if={@data.archived?} id="participant-archived">
             Publicação arquivada · somente leitura

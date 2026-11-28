@@ -210,6 +210,25 @@ defmodule Instantflow.Operations do
     end)
   end
 
+  def visit_products(actor, workflow_id, session_id, query, page) do
+    Tenant.read(
+      actor,
+      fn scope ->
+        {session, version} = resolve_visit!(scope, session_id, workflow_id)
+        permit!(scope, version, "operate")
+        open_session!(session)
+        Instantflow.WorkflowCatalog.Retirement.require_active!(version.id)
+
+        ReadModel.products(
+          workflow_id,
+          %{"products_query" => query, "products_page" => page},
+          true
+        )
+      end,
+      {[], ReadModel.empty_page()}
+    )
+  end
+
   def version_for_visit(actor, id, workflow_id \\ nil) do
     Tenant.read(actor, fn scope ->
       {_session, version} = resolve_visit!(scope, id, workflow_id)
@@ -243,9 +262,13 @@ defmodule Instantflow.Operations do
   end
 
   def money(cents) when is_integer(cents) do
-    "R$ " <>
-      Integer.to_string(div(cents, 100)) <>
-      "," <> String.pad_leading(Integer.to_string(rem(cents, 100)), 2, "0")
+    magnitude = abs(cents)
+
+    whole =
+      div(magnitude, 100) |> Integer.to_string() |> String.replace(~r/\B(?=(?:\d{3})+$)/, ".")
+
+    fraction = rem(magnitude, 100) |> Integer.to_string() |> String.pad_leading(2, "0")
+    "#{if cents < 0, do: "-"}R$ #{whole},#{fraction}"
   end
 
   def parse_money(text) when is_binary(text) do

@@ -48,13 +48,20 @@ defmodule InstantflowWeb.TeamLiveTest do
     {:ok, view, _} = live(login(conn, admin), ~p"/o/horizonte/equipe")
 
     view
-    |> form("#grant-form",
-      grant: %{membership_id: staff.id, department_id: staff.department_id, role: "finance"}
+    |> form("#grant-form-#{staff.id}",
+      grant: %{department_id: staff.department_id, role: "finance"}
     )
     |> render_submit()
 
     [grant] = Instantflow.Repo.all(Instantflow.Access.Grant)
     assert has_element?(view, "#grant-#{grant.id}", "Financeiro")
+
+    assert has_element?(
+             view,
+             "#permissions-#{staff.id} #grant-#{grant.id} button[data-confirm]",
+             "Remover"
+           )
+
     view |> element("#grant-#{grant.id} button") |> render_click()
     refute has_element?(view, "#grant-#{grant.id}")
     assert Instantflow.Repo.all(Instantflow.Access.Grant) == []
@@ -84,6 +91,11 @@ defmodule InstantflowWeb.TeamLiveTest do
   test "overview links to installed processes", %{conn: conn} do
     {:ok, view, _} = live(login(conn, staff_fixture()), ~p"/o/horizonte")
     assert has_element?(view, "#main-content")
-    assert has_element?(view, "a[href='/o/horizonte/processos']", "Abrir processos")
+
+    assert has_element?(
+             view,
+             "#processes-link[aria-current='page'][href='/o/horizonte/processos']",
+             "Processos"
+           )
   end
 end

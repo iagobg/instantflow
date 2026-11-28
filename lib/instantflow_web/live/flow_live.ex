@@ -196,13 +196,16 @@ defmodule InstantflowWeb.FlowLive do
           <.link
             id="flow-back-process"
             navigate={
-              InstantflowWeb.RecordNavigation.process_path(
+              InstantflowWeb.RecordNavigation.return_path(
                 @current_scope,
                 @flow.workflow_id,
                 @record_navigation
               )
             }
-          ><.icon name="hero-arrow-right" class="flow-back-arrow" />Voltar aos casos</.link>
+          ><.icon name="hero-arrow-right" class="flow-back-arrow" />{if @record_navigation["source"] ==
+                                                                          "queue",
+                                                                        do: "Voltar às solicitações",
+                                                                        else: "Voltar aos casos"}</.link>
           <.link
             :if={@flow.ticket_id}
             id="flow-back-record"

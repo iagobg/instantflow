@@ -36,7 +36,8 @@ defmodule InstantflowWeb.DetailReceiptLiveTest do
     refute has_element?(remounted, "#conflict-request")
     render_hook(remounted, "detail-receipts", %{tokens: [saved, saved <> "changed"]})
     assert_reply(remounted, %{confirmed: [^saved]})
-    refute has_element?(remounted, "#transition-submit[disabled]")
+    refute has_element?(remounted, "#review-submit[disabled]")
+    remounted |> element("#review-submit") |> render_click()
     advanced = hidden(remounted, "#transition-form", "detail_receipt")
 
     remounted

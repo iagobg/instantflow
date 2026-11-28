@@ -22,7 +22,7 @@ defmodule InstantflowWeb.IncidentsLiveTest do
     assert has_element?(
              dean,
              "#process-urgency-status[role='status'][aria-live='polite']",
-             "1 registro(s)"
+             "1 registro com maior urgência"
            )
 
     assert has_element?(dean, "#process_records-#{id}", "Urgente")
@@ -41,7 +41,10 @@ defmodule InstantflowWeb.IncidentsLiveTest do
         ~p"/o/horizonte/processos/#{f.version.workflow_id}"
       )
 
-    assert has_element?(other, "#process-record-count", "0 registro(s)")
+    assert has_element?(other, "#process-record-count", "0")
+    other |> element("#record_presentations-triage") |> render_click()
+    assert has_element?(other, "#process-record-empty")
+    refute has_element?(other, "#process-record-count")
     refute has_element?(other, "#open-process-record-#{id}")
   end
 

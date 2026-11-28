@@ -43,7 +43,7 @@ defmodule Instantflow.WorkflowCatalog.WorkspaceDiscoveryTest do
     assert last.page == 3 and length(last.rows) == 5
     assert List.last(last.rows).workflow_id == id
     assert Workspaces.search(actor, %{"query" => "Oculto"}).total == 0
-    assert Workspaces.search(actor, %{"query" => "Visível 55"}).total == 1
+    assert %{total: 1, available: 55} = Workspaces.search(actor, %{"query" => "Visível 55"})
     assert length(WorkflowCatalog.available(actor)) == 25
 
     assert Enum.map(WorkflowCatalog.available(actor, %{"page" => "3"}), & &1.workflow_id) ==

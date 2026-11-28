@@ -38,20 +38,24 @@ defmodule InstantflowWeb.BudgetsLiveTest do
     target = ~p"/o/horizonte/processos/#{f.version.workflow_id}/p/finance"
     {:ok, first, _} = live(login(conn, f.finance), target)
     {:ok, second, _} = live(login(build_conn(), f.finance), target)
-    assert has_element?(first, "#process-finance-accounts", "10000")
+    assert has_element?(first, "#process-finance-accounts", "R$ 100,00")
 
     first
     |> form("#process-finance-allocation",
       finance_allocation: %{
         account_id: f.account.id,
-        amount: "500",
+        reais: "5,00",
         reason: "Complemento fictício"
       }
     )
     |> render_submit()
 
-    assert has_element?(first, "#process-finance-accounts", "10500")
-    assert has_element?(second, "#process-finance-accounts", "10500")
+    assert has_element?(first, "#finance-allocation-review", "R$ 5,00")
+    assert has_element?(first, "#process-finance-accounts .available dd", "R$ 100,00")
+    first |> element("#process-finance-allocate") |> render_click()
+
+    assert has_element?(first, "#process-finance-accounts", "R$ 105,00")
+    assert has_element?(second, "#process-finance-accounts", "R$ 105,00")
 
     for grant <- Instantflow.Identity.scope(f.finance.user_id, f.finance.organization_id).grants do
       assert {:ok, _} = Instantflow.Access.revoke(f.admin, grant.id)
@@ -142,13 +146,13 @@ defmodule InstantflowWeb.BudgetsLiveTest do
         ~p"/o/horizonte/processos/#{observer_version.workflow_id}/p/finance"
       )
 
-    assert has_element?(source, "#process-finance-summary", "Disponível: 10000")
-    assert has_element?(observer, "#process-finance-summary", "Disponível: 10000")
+    assert has_element?(source, "#process-finance-accounts .available dd", "R$ 100,00")
+    assert has_element?(observer, "#process-finance-accounts .available dd", "R$ 100,00")
 
     assert {:ok, _} = Instantflow.WorkflowFixtures.transition(f.finance, id, "reserve")
     Instantflow.Delivery.drain()
-    assert has_element?(source, "#process-finance-summary", "Disponível: 4000")
-    assert has_element?(observer, "#process-finance-summary", "Disponível: 4000")
+    assert has_element?(source, "#process-finance-accounts .available dd", "R$ 40,00")
+    assert has_element?(observer, "#process-finance-accounts .available dd", "R$ 40,00")
     assert {:error, :not_found} = Instantflow.WorkflowRuntime.get(f.admin, id)
   end
 
@@ -162,16 +166,22 @@ defmodule InstantflowWeb.BudgetsLiveTest do
     {:ok, view, _} = live(login(conn, f.head), ~p"/o/horizonte/solicitacoes")
 
     view
-    |> form("#configured-view-form", view: %{key: "#{f.version.workflow_id}:calendar"})
-    |> render_submit()
+    |> element("#queue-view-#{f.version.workflow_id}-calendar")
+    |> render_click()
 
+    refute has_element?(view, "#queue-table")
     assert has_element?(view, "#configured-calendar time", "2026-11-12")
-    assert has_element?(view, "#configured-calendar a[href='/o/horizonte/solicitacoes/#{id}']")
+
+    assert has_element?(
+             view,
+             "#configured-calendar a#open-request-#{id}[href^='/o/horizonte/solicitacoes/#{id}?']"
+           )
 
     view
-    |> form("#configured-view-form", view: %{key: "#{f.version.workflow_id}:assignments"})
-    |> render_submit()
+    |> element("#queue-view-#{f.version.workflow_id}-assignments")
+    |> render_click()
 
+    refute has_element?(view, "#configured-calendar")
     assert has_element?(view, "#configured-table th", "Departamento atribuído")
     assert has_element?(view, "#configured-rows tr", f.head.department.name)
   end

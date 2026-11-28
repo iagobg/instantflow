@@ -78,13 +78,13 @@ defmodule InstantflowWeb.GeneratedProjectionLiveTest do
     assert has_element?(view, "#process-record-count", "26")
     assert has_element?(view, "#board-column-draft")
     view |> element("#record_presentations-my_repairs") |> render_click()
-    assert has_element?(view, "#process-record-page", "1 / 2")
+    assert has_element?(view, "#process-record-page", "Página 1 de 2")
     assert has_element?(view, "#open-process-record-#{List.last(ids)}")
     refute has_element?(view, "#open-process-record-#{hd(ids)}")
     refute has_element?(view, "#open-process-record-#{hidden_id}")
 
     view |> element("#process-record-next") |> render_click()
-    assert has_element?(view, "#process-record-page", "2 / 2")
+    assert has_element?(view, "#process-record-page", "Página 2 de 2")
     assert has_element?(view, "#open-process-record-#{hd(ids)}")
     refute has_element?(view, "#open-process-record-#{List.last(ids)}")
 
@@ -97,7 +97,8 @@ defmodule InstantflowWeb.GeneratedProjectionLiveTest do
     assert has_element?(pinned, "#open-process-record-#{List.last(ids)}")
 
     {:ok, denied, _} = live(login(Phoenix.ConnTest.build_conn(), unrelated), path)
-    assert has_element?(denied, "#process-record-count", "0")
+    assert has_element?(denied, "#process-record-views-empty")
+    refute has_element?(denied, "#process-record-count")
     refute has_element?(denied, "#process-record-pagination")
     refute has_element?(denied, "#record_presentations-my_repairs")
     refute has_element?(denied, "#open-process-record-#{List.last(ids)}")

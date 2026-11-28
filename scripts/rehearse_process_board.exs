@@ -106,6 +106,25 @@ defmodule ProcessBoardRehearsal do
     }
   end
 
+  def queue_sheets(f) do
+    [table] = f.definition["views"]
+    board = %{table | "key" => "board", "type" => "board", "label" => "Quadro"}
+
+    # Two publications provide a second page of choices without exceeding a model's view limit.
+    for key <- ~w(compras_fila servicos_fila) do
+      tables = for n <- 1..13, do: %{table | "key" => "lista_#{n}", "label" => "Lista #{n}"}
+      definition = Map.merge(f.definition, %{"template_key" => key, "views" => [board | tables]})
+      version = BuilderFixtures.install(f.admin, definition, f.bindings)
+      WorkflowFixtures.create_ticket(%{f | version: version})
+    end
+
+    %{
+      scenario: "queue_sheets",
+      organization: f.requester.organization.slug,
+      email: f.requester.user.email
+    }
+  end
+
   def keyboard(f) do
     # The original publication has a table. Its oldest record appears on
     # search page two and card page three after the newer board is published.
@@ -260,8 +279,95 @@ end
 
 fixture =
   case System.get_env("FLOW_BOARD_SCENARIO", "performance") do
+    "queue_return" ->
+      purchase = Instantflow.FinanceFixtures.finance_fixture()
+
+      {:ok, draft} =
+        Instantflow.WorkflowCatalog.Templates.clone(purchase.admin, purchase.version.id)
+
+      for n <- 1..28 do
+        id = WorkflowFixtures.create_ticket(purchase)
+
+        {:ok, _} =
+          Instantflow.FinanceFixtures.save(purchase.requester, id, "request", %{
+            "summary" =>
+              Enum.at(["Papel para as oficinas", "Tintas para o ateliê"], rem(n, 2)) <>
+                " · lote #{n}",
+            "justification" => "Material para as aulas",
+            "quantity" => n,
+            "amount" => n * 4750
+          })
+      end
+
+      %{
+        scenario: "queue_return",
+        organization: purchase.admin.organization.slug,
+        workflow: purchase.version.workflow_id,
+        email: purchase.requester.user.email,
+        admin: purchase.admin.user.email,
+        draft: draft.id
+      }
+
+    "purchase_amounts" ->
+      purchase = Instantflow.FinanceFixtures.finance_fixture()
+      requester = purchase.requester
+      zero = WorkflowFixtures.create_ticket(purchase)
+
+      {:ok, _} =
+        Instantflow.FinanceFixtures.save(requester, zero, "request", %{
+          "amount" => 0,
+          "quantity" => 4
+        })
+
+      %{
+        scenario: "purchase_amounts",
+        email: requester.user.email,
+        reviewer: purchase.finance.user.email,
+        organization: requester.organization.slug,
+        workflow: purchase.version.workflow_id,
+        amount: Instantflow.FinanceFixtures.request(purchase, 4750),
+        large: Instantflow.FinanceFixtures.request(purchase, 123_456),
+        zero: zero,
+        missing: WorkflowFixtures.create_ticket(purchase)
+      }
+
+    "unsaved" ->
+      purchase = Instantflow.FinanceFixtures.finance_fixture()
+      ticket = Instantflow.FinanceFixtures.request(purchase)
+
+      {:ok, draft} =
+        Instantflow.WorkflowCatalog.Templates.clone(purchase.admin, purchase.version.id)
+
+      %{
+        scenario: "unsaved",
+        organization: purchase.admin.organization.slug,
+        author: purchase.admin.user.email,
+        reviewer: purchase.finance.user.email,
+        draft: draft.id,
+        ticket: ticket
+      }
+
     "order" ->
       operation = Instantflow.OperationsFixtures.operations_fixture()
+
+      # The order picker serves 25 products per page.
+      for index <- 1..26 do
+        {:ok, _} =
+          Instantflow.OperationsFixtures.operation(operation.actor, "save_product", %{
+            "name" => "Prato #{index}",
+            "category" => "Pratos",
+            "price" => 1500,
+            "destination" => "Cozinha"
+          })
+      end
+
+      {:ok, _} =
+        Instantflow.OperationsFixtures.operation(operation.actor, "save_product", %{
+          "name" => "Água mineral",
+          "category" => "Últimos",
+          "price" => 400,
+          "destination" => "Balcão"
+        })
 
       %{
         scenario: "order",
@@ -295,11 +401,14 @@ fixture =
     "keyboard" ->
       ProcessBoardRehearsal.keyboard(f)
 
+    "queue_sheets" ->
+      ProcessBoardRehearsal.queue_sheets(f)
+
     "actions" ->
       ProcessBoardRehearsal.actions(f)
 
     _ ->
-      raise "Choose performance, release_dense, release, keyboard, actions, authoring or order for FLOW_BOARD_SCENARIO"
+      raise "Choose performance, release_dense, release, keyboard, queue_sheets, actions, authoring, unsaved, purchase_amounts, queue_return or order for FLOW_BOARD_SCENARIO"
   end
 
 output = System.fetch_env!("FLOW_CAPTURE_DIR")

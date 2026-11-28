@@ -10,6 +10,7 @@ defmodule InstantflowWeb.NavigationReuseLiveTest do
     f = workflow_fixture()
     id = create_ticket(f)
     {:ok, view, _} = live(login(conn, f.requester), ~p"/o/horizonte/solicitacoes/#{id}")
+    view |> element("#review-submit") |> render_click()
     _ = :sys.get_state(view.pid)
 
     {_, 0} = NavigationProbe.capture(view.pid, fn -> reason(view, "Current reason") end)
@@ -37,6 +38,7 @@ defmodule InstantflowWeb.NavigationReuseLiveTest do
     id = create_ticket(f)
     gated = publish(f, "gated_navigation", "Only operations", ["operations"])
     {:ok, view, _} = live(login(conn, f.requester), ~p"/o/horizonte/solicitacoes/#{id}")
+    view |> element("#review-submit") |> render_click()
     selector = "#process-link-#{gated.workflow_id}"
     refute has_element?(view, selector)
 
@@ -67,7 +69,9 @@ defmodule InstantflowWeb.NavigationReuseLiveTest do
     id = create_ticket(f)
     version = publish(f, "changing_navigation", "Before", ["staff"])
     {:ok, first, _} = live(login(conn, f.requester), ~p"/o/horizonte/solicitacoes/#{id}")
+    first |> element("#review-submit") |> render_click()
     {:ok, second, _} = live(login(build_conn(), f.requester), ~p"/o/horizonte/solicitacoes/#{id}")
+    second |> element("#review-submit") |> render_click()
     selector = "#process-link-#{version.workflow_id}"
     assert has_element?(first, selector, "Before")
 
@@ -108,6 +112,7 @@ defmodule InstantflowWeb.NavigationReuseLiveTest do
     id = create_ticket(f)
     logged_in = login(conn, f.requester)
     {:ok, view, _} = live(logged_in, ~p"/o/horizonte/solicitacoes/#{id}")
+    view |> element("#review-submit") |> render_click()
     token = get_session(logged_in, :user_token)
     hash = :crypto.hash(:sha256, token)
     session = Repo.get_by!(Instantflow.Identity.Session, token_hash: hash)
@@ -116,6 +121,7 @@ defmodule InstantflowWeb.NavigationReuseLiveTest do
     assert_redirect(view, "/organizacoes")
 
     {:ok, other, _} = live(login(build_conn(), f.requester), ~p"/o/horizonte/solicitacoes/#{id}")
+    other |> element("#review-submit") |> render_click()
     Repo.update!(Ecto.Changeset.change(f.requester, active: false))
     reason(other, "Revoked membership")
     assert_redirect(other, "/organizacoes")

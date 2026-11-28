@@ -3,54 +3,86 @@ defmodule InstantflowWeb.ProcessComponents do
   use InstantflowWeb, :html
   import InstantflowWeb.ProcessRoutes
   import InstantflowWeb.PaginationControls
-  alias InstantflowWeb.StageBoardComponents
+  alias InstantflowWeb.{ProjectionDisplay, StageBoardComponents}
   alias Instantflow.Operations
 
   def finance_setup_block(assigns) do
     ~H"""
-    <section id="process-finance-setup" class="card">
-      <h2>Configuração financeira local</h2>
+    <section
+      :if={
+        @finance_surface.can_allocate? || @finance_surface.can_create? || @finance_surface.setup_error
+      }
+      id="process-finance-setup"
+      class="card"
+    >
+      <h2>Gerenciar contas</h2>
       <p :if={@finance_surface.setup_error} id="process-finance-setup-error" role="alert">
         {InstantflowWeb.RuntimeErrors.message(@finance_surface.setup_error)}
       </p>
-      <.form
+      <details
         :if={@finance_surface.can_create?}
-        for={@finance_account_form}
-        id="process-finance-account"
-        phx-submit="finance-create-account"
+        id="finance-create-panel"
+        phx-mounted={JS.ignore_attributes("open")}
       >
-        <.input field={@finance_account_form[:name]} label="Nome da conta" required />
-        <.input
-          field={@finance_account_form[:department_id]}
-          type="select"
-          label="Departamento"
-          options={@finance_surface.departments}
-          required
-        />
-        <button id="process-finance-create" class="btn">Criar conta</button>
-      </.form>
-      <.form
-        :if={@finance_surface.can_allocate?}
-        for={@finance_allocation_form}
-        id="process-finance-allocation"
-        phx-submit="finance-allocate"
-      >
-        <.input
-          field={@finance_allocation_form[:account_id]}
-          type="select"
-          label="Conta vinculada"
-          options={@finance_surface.account_options}
-        />
-        <.input
-          field={@finance_allocation_form[:amount]}
-          type="number"
-          label="Alocação em centavos"
-          min="1"
-          required
-        />
-        <.input field={@finance_allocation_form[:reason]} label="Motivo" required />
-        <button id="process-finance-allocate" class="btn">Alocar</button>
-      </.form>
+        <summary>Criar conta</summary>
+        <.form
+          for={@finance_account_form}
+          id="process-finance-account"
+          phx-submit="finance-create-account"
+        >
+          <.input field={@finance_account_form[:name]} label="Nome da conta" required />
+          <.input
+            field={@finance_account_form[:department_id]}
+            type="select"
+            label="Departamento"
+            options={@finance_surface.departments}
+            required
+          />
+          <button id="process-finance-create" class="btn">Criar conta</button>
+        </.form>
+      </details>
+      <div :if={@finance_surface.can_allocate?}>
+        <h3>Alocar recursos</h3>
+        <.form
+          :if={!@allocation_review}
+          for={@finance_allocation_form}
+          id="process-finance-allocation"
+          phx-submit="finance-review"
+          class="finance-fields"
+        >
+          <.input
+            field={@finance_allocation_form[:account_id]}
+            type="select"
+            label="Conta vinculada"
+            options={@finance_surface.account_options}
+          />
+          <.input
+            field={@finance_allocation_form[:reais]}
+            label="Valor (R$)"
+            inputmode="decimal"
+            placeholder="0,00"
+            maxlength="32"
+            required
+          />
+          <.input field={@finance_allocation_form[:reason]} label="Motivo" maxlength="2000" required />
+          <button id="process-finance-review" class="btn">Revisar alocação</button>
+        </.form>
+        <div :if={@allocation_review} id="finance-allocation-review">
+          <h4 tabindex="-1" id="allocation-review-title" phx-mounted={JS.focus()}>
+            Revisar alocação
+          </h4>
+          <p><strong>{money(@allocation_review.cents)}</strong> para {@allocation_review.name}</p>
+          <p>{@allocation_review.reason}</p>
+          <button id="finance-edit" class="btn" phx-click="finance-edit">Editar</button>
+          <button
+            id="process-finance-allocate"
+            class="btn primary"
+            phx-click="finance-allocate"
+            phx-value-key={@allocation_review.key}
+            phx-disable-with="Registrando…"
+          >Confirmar alocação</button>
+        </div>
+      </div>
     </section>
     """
   end
@@ -58,7 +90,7 @@ defmodule InstantflowWeb.ProcessComponents do
   def finance_summary_block(assigns) do
     ~H"""
     <section id="process-finance-summary" class="card">
-      <h2>Resumo financeiro autorizado</h2>
+      <h2>Saldos por conta</h2>
       <p
         :if={not is_nil(@finance_surface.setup_error) and "finance_setup" not in @blocks}
         id="process-finance-summary-error"
@@ -69,14 +101,25 @@ defmodule InstantflowWeb.ProcessComponents do
       <p>
         {if @finance_surface.scope == "process",
           do: "Somente registros autorizados deste processo",
-          else: "Total compartilhado da conta, com autorização financeira própria"}
+          else: "Saldo compartilhado da conta"}
       </p>
       <div id="process-finance-accounts" phx-update="stream">
         <article :for={{id, account} <- @streams.finance_summaries} id={id}>
-          <h3>{account.name}</h3><p>Reservado: {account.reserved} · Gasto: {account.spent}</p>
-          <p :if={!is_nil(account.available)}>
-            Alocado: {account.allocated} · Disponível: {account.available}
-          </p>
+          <h3>{account.name}</h3>
+          <dl class="finance-balances">
+            <div :if={!is_nil(account.available)} class="available">
+              <dt>Disponível</dt><dd>{money(account.available)}</dd>
+            </div>
+            <div>
+              <dt>Reservado</dt><dd>{money(account.reserved)}</dd>
+            </div>
+            <div>
+              <dt>Gasto</dt><dd>{money(account.spent)}</dd>
+            </div>
+            <div :if={!is_nil(account.allocated)}>
+              <dt>Alocado</dt><dd>{money(account.allocated)}</dd>
+            </div>
+          </dl>
         </article>
       </div>
     </section>
@@ -125,13 +168,37 @@ defmodule InstantflowWeb.ProcessComponents do
     assigns =
       assign(assigns, :active_filter_count, Enum.count(filter_values, &(&1 not in [nil, ""])))
 
+    list_columns = Enum.reject(assigns.record_columns, &(&1.key == "stage"))
+
+    assigns =
+      assign(assigns,
+        list_columns: list_columns,
+        description_column: Enum.find(list_columns, &(&1[:type] in ~w(short_text long_text))),
+        list_criteria: list_criteria(assigns)
+      )
+
     ~H"""
     <section
       id="process-records-block"
-      class={["card template-section", @record_view_type == "board" && "board-panel"]}
+      class={
+        if @record_view_type == "board",
+          do: "card template-section board-panel",
+          else: "process-list-panel"
+      }
     >
-      <div class={if @record_view_type == "board", do: "board-title-row"}>
-        <h2>{if @record_view_type == "board", do: "Quadro", else: "Registros"}</h2>
+      <div class={if @record_view_type == "board", do: "board-title-row", else: "list-heading"}>
+        <h2 :if={@record_view_type == "board"}>Quadro</h2>
+        <div :if={@record_view_type != "board"} class="collection-title">
+          <h2>Registros</h2>
+          <.collection_count
+            :if={!@records_loading? && @record_total > 0}
+            id="process-record-count"
+            total={@record_available}
+            matched={@record_total}
+            nouns={~w(registro registros)}
+            compact
+          />
+        </div>
         <button
           :if={@can_create_record}
           id="create-process-record"
@@ -149,7 +216,9 @@ defmodule InstantflowWeb.ProcessComponents do
           for={@record_form}
           id="process-record-filters"
           phx-submit="record-filters"
-          class={if @record_view_type == "board", do: "board-filter-form", else: "operations-form"}
+          class={
+            if @record_view_type == "board", do: "board-filter-form", else: "record-list-filters"
+          }
         >
           <input type="hidden" name="record_filter[view]" value={@record_view} />
           <%= if @record_view_type == "board" do %>
@@ -220,100 +289,154 @@ defmodule InstantflowWeb.ProcessComponents do
               <.record_metrics {assigns} />
             </details>
           <% else %>
-            <.input field={@record_form[:query]} label="Buscar registro" />
             <.input
-              field={@record_form[:stage]}
-              type="select"
-              label="Etapa"
-              options={@record_stage_options}
-              prompt="Todas"
+              field={@record_form[:query]}
+              type="search"
+              label="Buscar registro"
+              placeholder="Buscar registro"
             />
-            <.record_secondary_filters {assigns} />
-            <button id="filter-process-records" class="btn" type="submit">Filtrar</button>
+            <button id="filter-process-records" class="btn" type="submit">Buscar</button>
+            <details id="record-list-criteria" phx-mounted={JS.ignore_attributes("open")}>
+              <summary>
+                Filtros<span :if={@list_criteria != []}> · {Enum.join(@list_criteria, " · ")}</span>
+              </summary>
+              <div>
+                <.input
+                  field={@record_form[:stage]}
+                  type="select"
+                  label="Etapa"
+                  options={@record_stage_options}
+                  prompt="Todas"
+                />
+                <.record_secondary_filters {assigns} />
+                <button class="btn" type="submit">Aplicar filtros</button>
+              </div>
+            </details>
           <% end %>
         </.form>
         <.ticket_search :if={@record_view_type == "board"} {assigns} />
       </div>
       <.pagination
-        :if={@record_view_type != "board" || @record_views.pages > 1}
+        :if={@record_views.pages > 1}
         id="record-view-browser"
         event="record-view-page"
         info={@record_views}
-        label="visualização(ões)"
+        nouns={~w(visualização visualizações)}
       />
+      <p :if={@records_loading?} id="process-record-loading" role="status">
+        Carregando registros autorizados…
+      </p>
+      <p
+        :if={!@records_loading? && @record_urgent > 0}
+        id="process-urgency-status"
+        role="status"
+        aria-live="polite"
+      >
+        {@record_urgent} {if @record_urgent == 1, do: "registro", else: "registros"} com maior urgência em aberto.
+      </p>
+      <.stage_board :if={@record_view_type == "board" && !@records_loading?} {assigns} />
+      <div
+        :if={@record_view_type != "board"}
+        id="process-results"
+        tabindex={if @record_total > 0, do: "0", else: "-1"}
+        role="region"
+        aria-label="Resultados de registros"
+        class="process-table-region"
+      >
+        <p
+          :if={
+            !@records_loading? && @record_total == 0 &&
+              @record_view_options != []
+          }
+          id="process-record-empty"
+          role="status"
+        >
+          {if @active_filter_count > 0 or @record_form[:stage].value not in [nil, ""],
+            do: "Nenhum registro corresponde aos filtros.",
+            else: "Nenhum registro disponível."}
+        </p>
+        <table :if={@record_total > 0} class="process-record-table" aria-label="Registros do processo">
+          <thead>
+            <tr>
+              <th scope="col">Registro</th><th scope="col">Etapa</th>
+              <th :for={column <- @list_columns} scope="col" data-currency={column[:currency]}>
+                {column.label}
+              </th>
+            </tr>
+          </thead>
+          <tbody id="process-records" data-results-focus="process-results" phx-update="stream">
+            <tr :for={{id, row} <- @streams.process_records} id={id}>
+              <td>
+                <.link
+                  id={"open-process-record-#{row.id}"}
+                  aria-label={"Abrir registro #{row.id}"}
+                  navigate={
+                    InstantflowWeb.RecordNavigation.with_context(
+                      ~p"/o/#{@current_scope.organization.slug}/processos/#{@workflow_id}/registros/#{row.id}",
+                      @record_navigation
+                    )
+                  }
+                >
+                  #{row.id}
+                </.link>
+                <small :if={@record_view_type == "calendar"}>{row.date || "Sem data"}{if row.date_kind ==
+                                                                                           "date",
+                                                                                         do:
+                                                                                           " · data civil"}</small>
+                <small :if={row.assignment}>Responsável: {row.assignment}</small>
+                <small :if={row.urgency}>Urgência: {row.urgency}</small>
+              </td>
+              <td class="record-stage">{row.stage_label}</td>
+              <td
+                :for={column <- @list_columns}
+                data-currency={column[:currency]}
+                data-description={column == @description_column}
+              >
+                <span class="record-field-label" aria-hidden="true">{column.label}</span>
+                <span>{ProjectionDisplay.cell(row, column)}</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <.page_nav
+        :if={@record_view_type != "board"}
+        id="process-record"
+        focus="process-results"
+        label="Páginas de registros"
+        event="record-page"
+        page={@record_page}
+        pages={@record_pages}
+      />
+      <.record_metrics :if={@record_view_type != "board" && @record_total > 0} {assigns} />
       <p :if={@show_board_setup?} id="board-setup-guidance" class="small-text">
         <span :if={@record_views.pages > 1}>Consulte também as outras páginas de visualizações.</span>
         Para adicionar um quadro de acompanhamento, abra
         <.link navigate={~p"/o/#{@current_scope.organization.slug}/modelos"}>Modelos de fluxo</.link>
         e configure uma visualização do tipo Quadro.
       </p>
-      <p :if={@records_loading?} id="process-record-loading" role="status">
-        Carregando registros autorizados…
-      </p>
-      <.record_metrics :if={@record_view_type != "board"} {assigns} />
-      <p
-        :if={!@records_loading? && (@record_view_type != "board" || @record_urgent > 0)}
-        id="process-urgency-status"
-        role="status"
-        aria-live="polite"
-      >
-        {@record_urgent} registro(s) com maior urgência em aberto.
-      </p>
-      <.stage_board :if={@record_view_type == "board" && !@records_loading?} {assigns} />
-      <div
-        :if={@record_view_type != "board"}
-        id="process-records"
-        phx-update="stream"
-        class={if @record_view_type == "board", do: "operations-tables"}
-      >
-        <article :for={{id, row} <- @streams.process_records} id={id} class="operations-batch">
-          <h3>#{row.id} · {row.stage_label}</h3>
-          <p :if={@record_view_type == "calendar"} class="calendar-date">
-            {if row.date, do: row.date, else: "Sem data"}{if row.date_kind == "date",
-              do: " · data civil"}
-          </p>
-          <p :if={row.assignment}>Responsável: {row.assignment}</p>
-          <p :if={row.urgency}>Urgência: {row.urgency}</p>
-          <dl>
-            <div :for={column <- @record_columns}>
-              <dt>{column.label}</dt><dd>{cell(row, column.key)}</dd>
-            </div>
-          </dl>
-          <.link
-            id={"open-process-record-#{row.id}"}
-            navigate={
-              InstantflowWeb.RecordNavigation.with_context(
-                ~p"/o/#{@current_scope.organization.slug}/processos/#{@workflow_id}/registros/#{row.id}",
-                @record_navigation
-              )
-            }
-            class="btn"
-          >Abrir registro</.link>
-        </article>
-      </div>
-      <nav
-        :if={@record_view_type != "board" && @record_pages > 1}
-        id="process-record-pagination"
-        aria-label="Páginas de registros"
-      >
-        <button
-          id="process-record-previous"
-          class="btn"
-          phx-click="record-page"
-          phx-value-page={@record_page - 1}
-          disabled={@record_page <= 1}
-        >Anterior</button>
-        <span id="process-record-page">{@record_page} / {@record_pages}</span>
-        <button
-          id="process-record-next"
-          class="btn"
-          phx-click="record-page"
-          phx-value-page={@record_page + 1}
-          disabled={@record_page >= @record_pages}
-        >Próxima</button>
-      </nav>
     </section>
     """
+  end
+
+  defp list_criteria(assigns) do
+    form = assigns.record_form
+
+    stage =
+      Enum.find_value(assigns.record_stage_options, fn {label, key} ->
+        if key == form[:stage].value, do: label
+      end)
+
+    assignment =
+      %{"me" => "Minhas atribuições", "unassigned" => "Sem responsável"}[form[:assigned_to].value]
+
+    fields =
+      for filter <- assigns.record_filter_options,
+          value = get_in(form.params, ["fields", filter.ref]),
+          value not in [nil, ""],
+          do: "#{filter.label}: #{value}"
+
+    Enum.reject([stage, assignment | fields], &is_nil/1)
   end
 
   defp ticket_search(assigns) do
@@ -353,7 +476,7 @@ defmodule InstantflowWeb.ProcessComponents do
         id="ticket-search-page"
         event="ticket-search-page"
         info={@search_results}
-        label="registro(s)"
+        nouns={~w(registro registros)}
       />
       <ul id="board-ticket-matches" phx-update="stream">
         <li :for={{dom_id, match} <- @streams.ticket_matches} id={dom_id}>
@@ -365,7 +488,7 @@ defmodule InstantflowWeb.ProcessComponents do
             phx-value-id={match.id}
             phx-value-view={match.view}
           >
-            <span :if={match.title != "Registro ##{match.id}"}>#{match.id} · </span>{InstantflowWeb.ProjectionDisplay.preview(
+            <span :if={match.title != "Registro ##{match.id}"}>#{match.id} · </span>{ProjectionDisplay.preview(
               match.title
             )}
             <span> · Versão {match.version_number} · {match.stage_label}</span>
@@ -404,7 +527,7 @@ defmodule InstantflowWeb.ProcessComponents do
     <p id="process-record-preview-note" class="small-text">
       Textos longos mostram até 80 caracteres. Abra o registro para ver o conteúdo completo.
     </p>
-    <p :if={!@records_loading?} id="process-record-count">
+    <p :if={@record_view_type == "board" && !@records_loading?} id="process-record-count">
       {@record_total} registro(s) disponível(is)
     </p>
     """
@@ -564,7 +687,7 @@ defmodule InstantflowWeb.ProcessComponents do
                     heading="h5"
                     link_id={"open-process-record-#{row.id}"}
                     ticket_id={row.id}
-                    title={InstantflowWeb.ProjectionDisplay.preview(row.title)}
+                    title={ProjectionDisplay.preview(row.title)}
                     actionable?={row.actionable?}
                     navigate={
                       InstantflowWeb.RecordNavigation.with_context(
@@ -580,7 +703,7 @@ defmodule InstantflowWeb.ProcessComponents do
                   <dl :if={board_card_details(row) != []} class="board-card-fields">
                     <div :for={cell <- board_card_details(row)}>
                       <dt>{cell.label}</dt><dd>
-                        {InstantflowWeb.ProjectionDisplay.preview(cell.value)}
+                        {ProjectionDisplay.preview(cell)}
                       </dd>
                     </div>
                   </dl>
@@ -787,43 +910,54 @@ defmodule InstantflowWeb.ProcessComponents do
 
   def items_block(assigns) do
     ~H"""
-    <section class="card template-section">
-      <div :if={@visit.session.status == "open"}>
-        <.operational_controls
-          id="catalog-items"
-          kind="products"
-          form={@product_search_form}
-          info={@read_pages.products}
-          label={"Buscar em todo o catálogo: #{@labels["catalog"]}"}
-        />
-        <p>
-          Use a busca do catálogo para encontrar um produto; selecione nos resultados desta página.
-        </p>
+    <section :if={@visit.session.status == "open"} id="visit-order" class="card">
+      <div>
+        <header class="order-heading">
+          <h2>Novo lote</h2>
+          <p id="cart-total">
+            Total do rascunho
+            <strong>{money(
+              Enum.reduce(@cart, 0, fn {_, i}, total -> total + i.quantity * i.unit_price end)
+            )}</strong>
+          </p>
+        </header>
         <.form for={@item_form} id="add-item-form" phx-submit="add-item" class="operations-form">
-          <div
-            id="product-picker"
-            phx-hook="ProductPicker"
-            phx-update="ignore"
-            data-source="product-picker-source"
-            class="product-picker"
-          >
-            <.input
-              id="product-query"
-              name="item[query]"
-              value=""
-              label={"Buscar em #{@labels["catalog"]}"}
-              autocomplete="off"
-              role="combobox"
-              aria-autocomplete="list"
-              aria-expanded="false"
-              aria-controls="product-suggestions"
+          <div id="entry-catalog">
+            <div
+              id="product-picker"
+              phx-hook="ProductPicker"
+              phx-update="ignore"
+              data-source="product-picker-source"
+              class="product-picker"
+            >
+              <.input
+                id="product-query"
+                name="item[query]"
+                value=""
+                label="Produto"
+                placeholder="Buscar por nome ou categoria"
+                maxlength="100"
+                autocomplete="off"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded="false"
+                aria-controls="product-suggestions"
+              />
+              <.input field={@item_form[:product_id]} type="hidden" label="" />
+              <.input field={@item_form[:product_revision]} type="hidden" label="" />
+              <ul id="product-suggestions" role="listbox" aria-label="Produtos encontrados" hidden>
+              </ul>
+              <p id="product-selection-status" aria-live="polite">
+                Enter seleciona a primeira opção.
+              </p>
+            </div>
+            <.pagination
+              :if={@picker_page.pages > 1}
+              id="catalog-items"
+              info={@picker_page}
+              event="picker-page"
+              nouns={~w(produto produtos)}
             />
-            <.input field={@item_form[:product_id]} type="hidden" label="" />
-            <.input field={@item_form[:product_revision]} type="hidden" label="" />
-            <ul id="product-suggestions" role="listbox" aria-label="Produtos encontrados" hidden></ul>
-            <p id="product-selection-status" aria-live="polite">
-              Digite para buscar; Enter seleciona a primeira opção.
-            </p>
           </div>
           <.input
             field={@item_form[:quantity]}
@@ -833,10 +967,19 @@ defmodule InstantflowWeb.ProcessComponents do
             max="999"
             required
           />
-          <.input field={@item_form[:notes]} label="Observações de preparo" maxlength="300" />
-          <button id="add-item" class="btn" phx-disable-with="Adicionando…">Adicionar ao lote</button>
+          <details id="item-notes" phx-mounted={JS.ignore_attributes("open")}>
+            <summary>Observações de preparo</summary>
+            <.input field={@item_form[:notes]} label="Observação" maxlength="300" />
+          </details>
+          <button id="add-item" class="btn primary" phx-disable-with="Adicionando…">Adicionar ao lote</button>
         </.form>
-        <div id="product-picker-source" phx-update="stream" hidden>
+        <div
+          id="product-picker-source"
+          phx-update="stream"
+          data-query={@picker_query}
+          data-pages={@picker_page.pages}
+          hidden
+        >
           <span
             :for={{id, product} <- @streams.picker_products}
             id={id}
@@ -862,9 +1005,9 @@ defmodule InstantflowWeb.ProcessComponents do
             </button>
           </div>
         </details>
-        <h3>Itens ainda não enviados</h3>
+        <h3 :if={map_size(@cart) > 0}>Itens ainda não enviados</h3>
         <p>
-          Você pode recuperar este rascunho nesta aba por até quatro horas após a última alteração. Registrar gera os tickets.
+          O rascunho fica disponível nesta aba por até quatro horas após a última alteração.
         </p>
         <div id="cart-items" phx-update="stream">
           <div :for={{id, item} <- @streams.cart_items} id={id} class="operations-product">
@@ -879,11 +1022,6 @@ defmodule InstantflowWeb.ProcessComponents do
             >Remover</button>
           </div>
         </div>
-        <p id="cart-total">
-          Lote: {money(
-            Enum.reduce(@cart, 0, fn {_, i}, total -> total + i.quantity * i.unit_price end)
-          )} · Ainda não incluído na conta
-        </p>
         <.form
           for={@batch_form}
           id="submit-batch-form"
@@ -1107,16 +1245,6 @@ defmodule InstantflowWeb.ProcessComponents do
       <p>Conferir destino e entregar manualmente.</p>
     </section>
     """
-  end
-
-  defp cell(row, key) do
-    value =
-      case Enum.find(row.cells, &(&1.key == key)) do
-        nil -> nil
-        cell -> cell.value
-      end
-
-    InstantflowWeb.ProjectionDisplay.preview(value)
   end
 
   defp money(cents), do: Operations.money(cents)

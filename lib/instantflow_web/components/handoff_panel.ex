@@ -123,7 +123,13 @@ defmodule InstantflowWeb.HandoffPanel do
       )
 
     ~H"""
-    <section class="card template-section" id="authoring-handoffs" aria-labelledby="handoff-title">
+    <section
+      class="card template-section"
+      data-editor-panel="authoring-handoffs"
+      tabindex="-1"
+      id="authoring-handoffs"
+      aria-labelledby="handoff-title"
+    >
       <h2 id="handoff-title">Devolução para correção</h2>
       <p>
         Escolha quem pede a correção, o que a família pode alterar e para qual etapa o registro volta.

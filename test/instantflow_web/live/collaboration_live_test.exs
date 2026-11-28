@@ -25,7 +25,7 @@ defmodule InstantflowWeb.CollaborationLiveTest do
     assert has_element?(first, "#conflict-notes")
     assert has_element?(first, "#case-pending-forms a[href='#conflict-notes']")
     assert has_element?(first, "#section-status-notes", "Conflito")
-    assert has_element?(first, "#transition-blocked-explanation a[href='#case-action-summary']")
+    assert has_element?(first, "#case-action-status")
     assert has_element?(first, "#section-form-notes input[value='Meu outro rascunho']")
     first |> element("#conflict-notes button", "Revisar alterações") |> render_click()
     assert has_element?(first, "#comparison-notes dd", "Versão remota")
@@ -118,7 +118,7 @@ defmodule InstantflowWeb.CollaborationLiveTest do
     view |> element("#refresh-request") |> render_click()
     assert has_element?(view, "#section-form-notes input[value='Em memória']")
     assert has_element?(view, "#section-form-request input[value='Material para atividade']")
-    assert has_element?(view, "#transition-submit[disabled]")
+    assert has_element?(view, "#review-submit[disabled]")
     assert has_element?(view, "#review-request")
   end
 
@@ -126,7 +126,7 @@ defmodule InstantflowWeb.CollaborationLiveTest do
     f = collaborative_fixture()
     id = create_ticket(f)
     {:ok, view, _} = live(login(conn, f.requester), ~p"/o/horizonte/solicitacoes")
-    assert has_element?(view, "#requests-count", "1 disponíveis")
+    assert has_element?(view, "#requests-count", "1 solicitação")
     create_ticket(f)
 
     Phoenix.PubSub.broadcast(
@@ -135,14 +135,24 @@ defmodule InstantflowWeb.CollaborationLiveTest do
       :requests_changed
     )
 
-    assert has_element?(view, "#requests-count", "2 disponíveis")
+    assert has_element?(view, "#requests-count", "2 solicitações")
 
     view
     |> form("#request-filters", filter: %{query: to_string(id), stage: "draft"})
     |> render_submit()
 
-    assert has_element?(view, "#filtered-count", "1 resultado(s)")
+    assert has_element?(view, "#requests-count", "1 de 2 solicitações")
     assert has_element?(view, "#tickets-#{id}")
+
+    view
+    |> form("#request-filters", filter: %{query: "Nenhuma correspondência"})
+    |> render_submit()
+
+    assert has_element?(view, "#tickets-empty")
+    refute has_element?(view, "#queue-table")
+    view |> element("#clear-request-filters") |> render_click()
+    assert has_element?(view, "#requests-count", "2 solicitações")
+    assert has_element?(view, "#queue-table #open-request-#{id}")
   end
 
   test "recovering a disconnected draft preserves observed revisions and never submits it", %{

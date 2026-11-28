@@ -4,13 +4,20 @@ defmodule InstantflowWeb.Layouts do
   attr :flash, :map, required: true
   attr :current_scope, :any, default: nil
   attr :navigation, :list, default: []
+  attr :current_page, :atom, default: nil
   attr :unsaved, :boolean, default: false
+  attr :guard_departure, :boolean, default: false
   slot :inner_block, required: true
 
   def app(assigns) do
     ~H"""
     <a href="#main-content" class="skip-link">Pular para o conteúdo</a>
-    <div class={if @current_scope, do: "app-shell", else: "auth-shell"}>
+    <div
+      id={if @guard_departure, do: "workspace-with-drafts"}
+      phx-hook={if @guard_departure, do: "UnsavedWork"}
+      data-unsaved={if @guard_departure, do: to_string(@unsaved)}
+      class={if @current_scope, do: "app-shell", else: "auth-shell"}
+    >
       <aside :if={@current_scope} class="sidebar">
         <.link
           navigate={~p"/o/#{@current_scope.organization.slug}"}
@@ -40,22 +47,32 @@ defmodule InstantflowWeb.Layouts do
             href={~p"/organizacoes"}
             class="nav-link"
             data-confirm={
-              if @unsaved,
+              if @unsaved and not @guard_departure,
                 do: "Há alterações não salvas. Deseja descartá-las e selecionar outra organização?"
             }
           >Trocar organização</.link>
           <nav aria-label="Navegação principal">
             <.link
+              :if={@current_scope.role in ~w(admin staff)}
+              id="requests-link"
+              navigate={~p"/o/#{@current_scope.organization.slug}/solicitacoes"}
+              class="nav-link"
+              aria-current={if @current_page == :requests, do: "page"}
+            ><.icon name="hero-queue-list" />Solicitações</.link>
+            <.link
               id="processes-link"
               navigate={~p"/o/#{@current_scope.organization.slug}/processos"}
               class="nav-link"
-            ><.icon name="hero-squares-2x2" />Processos</.link>
+              aria-current={if @current_page == :processes, do: "page"}
+            ><.icon name="hero-squares-2x2" />{if @current_scope.role in ~w(external parent),
+              do: "Minhas participações",
+              else: "Processos"}</.link>
             <.link
               :for={process <- @navigation}
               id={"process-link-#{process.id}"}
               navigate={~p"/o/#{@current_scope.organization.slug}/processos/#{process.id}"}
-              class="nav-link"
-            ><.icon name="hero-squares-2x2" />{process.label}</.link>
+              class="nav-link process-shortcut"
+            >{process.label}</.link>
             <.link
               :if={@current_scope.role == "admin"}
               id="workflow-templates-link"
@@ -74,7 +91,7 @@ defmodule InstantflowWeb.Layouts do
               class="nav-link"
             ><.icon name="hero-squares-2x2" />Cálculos Python</.link>
 
-            <.link navigate={~p"/o/#{@current_scope.organization.slug}"} class="nav-link"><.icon name="hero-squares-2x2" />Visão geral</.link><.link
+            <.link
               :if={@current_scope.role == "admin"}
               navigate={~p"/o/#{@current_scope.organization.slug}/equipe"}
               class="nav-link"

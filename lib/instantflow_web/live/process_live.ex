@@ -67,6 +67,7 @@ defmodule InstantflowWeb.ProcessLive do
        board_action_ids: MapSet.new(),
        record_view_page: 1,
        finance_account_form: to_form(%{}, as: :finance_account),
+       allocation_review: nil,
        finance_allocation_form: to_form(%{}, as: :finance_allocation),
        record_form: to_form(%{}, as: :record_filter),
        workflow_id: nil,
@@ -91,6 +92,9 @@ defmodule InstantflowWeb.ProcessLive do
          ),
        resource_form: to_form(%{}, as: :resource),
        open_form: to_form(%{}, as: :visit),
+       picker_catalog: %{},
+       picker_query: "",
+       picker_page: Operations.ReadModel.empty_page(),
        item_form: to_form(%{"quantity" => "1"}, as: :item),
        batch_form: to_form(%{}, as: :batch),
        checkout_form: to_form(%{}, as: :checkout),
@@ -149,6 +153,15 @@ defmodule InstantflowWeb.ProcessLive do
                    do: socket.assigns.read_filters,
                    else: %{}
                  ),
+               picker_query:
+                 if(socket.assigns.visit_id == id, do: socket.assigns.picker_query, else: ""),
+               picker_page:
+                 if(socket.assigns.visit_id == id,
+                   do: socket.assigns.picker_page,
+                   else: Operations.ReadModel.empty_page()
+                 ),
+               allocation_review: nil,
+               finance_allocation_form: to_form(%{}, as: :finance_allocation),
                visit_id: id,
                workflow_id: workflow_id,
                page_key: page["key"],
@@ -219,6 +232,14 @@ defmodule InstantflowWeb.ProcessLive do
       |> Map.put(kind <> "_page", 1)
 
     {:noreply, socket |> assign(:read_filters, filters) |> load()}
+  end
+
+  def handle_event("search-items", %{"query" => query}, socket) when is_binary(query) do
+    {:noreply, load_picker(socket, String.slice(query, 0, 100), 1)}
+  end
+
+  def handle_event("picker-page", %{"page" => page}, socket) do
+    {:noreply, load_picker(socket, socket.assigns.picker_query, page)}
   end
 
   def handle_event("operational-page", %{"kind" => kind, "page" => page}, socket)
@@ -364,7 +385,8 @@ defmodule InstantflowWeb.ProcessLive do
     {:noreply,
      socket
      |> assign(:record_filters, Map.put(socket.assigns.record_filters, "page", page))
-     |> navigate_records()}
+     |> navigate_records()
+     |> push_event("results-focus", %{id: "process-results"})}
   end
 
   def handle_event("finance-create-account", %{"finance_account" => params}, socket) do
@@ -378,18 +400,70 @@ defmodule InstantflowWeb.ProcessLive do
     {:noreply, finance_result(socket, result)}
   end
 
-  def handle_event("finance-allocate", %{"finance_allocation" => params}, socket) do
-    result =
-      Instantflow.Finance.allocate(
-        socket.assigns.current_scope,
-        number(params["account_id"]),
-        number(params["amount"]),
-        params["reason"],
-        socket.assigns.command_key
+  def handle_event("finance-review", %{"finance_allocation" => params}, socket) do
+    surface = socket.assigns.finance_surface
+    id = number(params["account_id"])
+
+    socket =
+      assign(socket,
+        finance_allocation_form: to_form(params, as: :finance_allocation),
+        allocation_review: nil
       )
 
-    {:noreply, finance_result(socket, result)}
+    with true <- surface.can_allocate?,
+         {name, ^id} <- List.keyfind(surface.account_options, id, 1),
+         {:ok, cents} <- allocation_cents(params["reais"]),
+         reason when is_binary(reason) <- params["reason"],
+         true <- String.length(String.trim(reason)) in 1..2000 do
+      review = %{id: id, name: name, cents: cents, reason: reason, key: Ecto.UUID.generate()}
+      {:noreply, assign(socket, :allocation_review, review)}
+    else
+      _ ->
+        {:noreply,
+         put_flash(socket, :error, "Confira a conta, o valor em reais e o motivo da alocação.")}
+    end
   end
+
+  def handle_event("finance-edit", _, socket),
+    do: {:noreply, assign(socket, :allocation_review, nil)}
+
+  def handle_event(
+        "finance-allocate",
+        %{"key" => key},
+        %{assigns: %{allocation_review: %{key: key} = review}} = socket
+      ) do
+    surface = socket.assigns.finance_surface
+
+    if surface.can_allocate? && List.keymember?(surface.account_options, review.id, 1) do
+      result =
+        Instantflow.Finance.allocate(
+          socket.assigns.current_scope,
+          review.id,
+          review.cents,
+          review.reason,
+          key
+        )
+
+      case result do
+        {:ok, _} ->
+          {:noreply,
+           socket
+           |> assign(
+             allocation_review: nil,
+             finance_allocation_form: to_form(%{}, as: :finance_allocation)
+           )
+           |> put_flash(:info, "Alocação registrada.")
+           |> finance_result(result)}
+
+        error ->
+          {:noreply, finance_result(socket, error)}
+      end
+    else
+      {:noreply, assign(socket, :allocation_review, nil)}
+    end
+  end
+
+  def handle_event("finance-allocate", _, socket), do: {:noreply, socket}
 
   def handle_event("record-create", _, socket) do
     case WorkflowRuntime.command(socket.assigns.current_scope, %{
@@ -565,7 +639,7 @@ defmodule InstantflowWeb.ProcessLive do
 
   def handle_event("add-item", %{"item" => p}, socket) do
     product =
-      Map.get(socket.assigns.product_catalog, number(p["product_id"]))
+      Map.get(socket.assigns.picker_catalog, number(p["product_id"]))
 
     quantity = number(p["quantity"])
 
@@ -932,8 +1006,7 @@ defmodule InstantflowWeb.ProcessLive do
             end)
         )
         |> stream(:products, products, reset: true)
-        |> stream(:quick_products, Enum.filter(products, & &1.active), reset: true)
-        |> stream(:picker_products, Enum.filter(products, & &1.active), reset: true)
+        |> load_picker(socket.assigns.picker_query, socket.assigns.picker_page.page)
         |> stream(:resources, resources, reset: true)
         |> stream(:batches, if(visit, do: visit.batches, else: []), reset: true)
         |> stream(
@@ -1151,6 +1224,7 @@ defmodule InstantflowWeb.ProcessLive do
       records_loading?: not ready? and "records" in socket.assigns.blocks,
       record_columns: if(board.version, do: [], else: result.columns),
       record_total: result.total,
+      record_available: Enum.sum_by(result.stages, & &1.count),
       record_filter_options: result.filters,
       record_urgent: result.urgent,
       record_assignments?: result.assignment?,
@@ -1339,6 +1413,26 @@ defmodule InstantflowWeb.ProcessLive do
 
   defp number(_), do: nil
 
+  # Financial allocations support up to ten billion reais. Parse the displayed
+  # Brazilian notation directly so the command receives an exact integer.
+  defp allocation_cents(text) when is_binary(text) and byte_size(text) <= 32 do
+    with %{"whole" => whole, "fraction" => fraction} <-
+           Regex.named_captures(
+             ~r/\A(?<whole>\d{1,11}|\d{1,3}(?:\.\d{3}){1,3})(?:,(?<fraction>\d{1,2}))?\z/,
+             String.trim(text)
+           ),
+         cents =
+           String.to_integer(String.replace(whole, ".", "")) * 100 +
+             String.to_integer(String.pad_trailing(fraction, 2, "0")),
+         true <- cents in 1..1_000_000_000_000 do
+      {:ok, cents}
+    else
+      _ -> :error
+    end
+  end
+
+  defp allocation_cents(_), do: :error
+
   defp decimal(cents),
     do: "#{div(cents, 100)},#{String.pad_leading(Integer.to_string(rem(cents, 100)), 2, "0")}"
 
@@ -1365,6 +1459,84 @@ defmodule InstantflowWeb.ProcessLive do
 
   defp message(_), do: "Não foi possível concluir. Revise os dados e o estado do atendimento."
 
+  defp load_picker(socket, query, page) do
+    a = socket.assigns
+
+    {products, pagination} =
+      if a.can_operate && a.visit && a.visit.session.status == "open" && "items" in a.blocks do
+        Operations.visit_products(a.current_scope, a.workflow_id, a.visit_id, query, page)
+      else
+        {[], Operations.ReadModel.empty_page()}
+      end
+
+    socket
+    |> assign(
+      picker_query: query,
+      picker_page: pagination,
+      picker_catalog: Map.new(products, &{&1.id, &1})
+    )
+    |> stream(:quick_products, products, reset: true)
+    |> stream(:picker_products, products, reset: true)
+  end
+
+  defp working_blocks(blocks, visit) do
+    setup = Enum.find_index(blocks, &(&1 == "finance_setup"))
+    summary = Enum.find_index(blocks, &(&1 == "finance_summary"))
+
+    blocks =
+      if setup && summary && setup < summary,
+        do: blocks |> List.delete("finance_summary") |> List.insert_at(setup, "finance_summary"),
+        else: blocks
+
+    if visit do
+      service = Enum.filter(~w(items batches settlement), &(&1 in blocks))
+      service ++ (blocks -- service)
+    else
+      blocks
+    end
+  end
+
+  defp process_navigation(assigns) do
+    ~H"""
+    <nav
+      id="process-view-navigation"
+      aria-label="Visualizações do processo"
+      class={["process-page-tabs", @record_view_type == "board" && "board-view-tabs"]}
+    >
+      <.record_presentation_navigation :if={"records" in @blocks} {assigns} />
+      <.link
+        :if={@overview_flow_available? || @visit}
+        id="process-flow-link"
+        class="btn"
+        navigate={
+          if @visit do
+            ~p"/o/#{@current_scope.organization.slug}/processos/#{@workflow_id}/registros/#{@visit.session.ticket_id}/fluxo"
+          else
+            InstantflowWeb.RecordNavigation.with_context(
+              ~p"/o/#{@current_scope.organization.slug}/processos/#{@workflow_id}/fluxo",
+              @record_navigation
+            )
+          end
+        }
+      >Fluxo do Processo</.link>
+    </nav>
+    <nav
+      :if={length(@pages) > 1 || @blocks != ["records"]}
+      id="process-pages"
+      aria-label="Páginas do processo"
+      class="process-page-tabs"
+    >
+      <.link
+        :for={page <- @pages}
+        id={"process-page-#{page["key"]}"}
+        patch={page_path(@current_scope, @workflow_id, page["key"], @visit_id)}
+        aria-current={if page["key"] == @page_key, do: "page"}
+        class="btn"
+      >{page["label"]}</.link>
+    </nav>
+    """
+  end
+
   def render(assigns) do
     ~H"""
     <Layouts.app
@@ -1373,51 +1545,21 @@ defmodule InstantflowWeb.ProcessLive do
       navigation={@workspace_navigation}
       unsaved={map_size(@cart) > 0}
     >
-      <div class={["page-heading", @record_view_type == "board" && "board-page-heading"]}>
+      <div
+        :if={!@visit}
+        class={["page-heading", @record_view_type == "board" && "board-page-heading"]}
+      >
         <div>
-          <p :if={@record_view_type != "board"} class="eyebrow">PROCESSO DA ORGANIZAÇÃO</p><h1>
+          <p :if={@record_view_type != "board" && @blocks != ["records"]} class="eyebrow">
+            PROCESSO DA ORGANIZAÇÃO
+          </p><h1>
             {@process_name}
           </h1><p>
             {@process_description}
           </p>
         </div>
       </div>
-      <nav
-        id="process-view-navigation"
-        aria-label="Visualizações do processo"
-        class={["process-page-tabs", @record_view_type == "board" && "board-view-tabs"]}
-      >
-        <.record_presentation_navigation :if={"records" in @blocks} {assigns} />
-        <.link
-          :if={@overview_flow_available? || @visit}
-          id="process-flow-link"
-          class="btn"
-          navigate={
-            if @visit do
-              ~p"/o/#{@current_scope.organization.slug}/processos/#{@workflow_id}/registros/#{@visit.session.ticket_id}/fluxo"
-            else
-              InstantflowWeb.RecordNavigation.with_context(
-                ~p"/o/#{@current_scope.organization.slug}/processos/#{@workflow_id}/fluxo",
-                @record_navigation
-              )
-            end
-          }
-        >Fluxo do Processo</.link>
-      </nav>
-      <nav
-        :if={length(@pages) > 1 || @blocks != ["records"]}
-        id="process-pages"
-        aria-label="Páginas do processo"
-        class="process-page-tabs"
-      >
-        <.link
-          :for={page <- @pages}
-          id={"process-page-#{page["key"]}"}
-          patch={page_path(@current_scope, @workflow_id, page["key"], @visit_id)}
-          aria-current={if page["key"] == @page_key, do: "page"}
-          class="btn"
-        >{page["label"]}</.link>
-      </nav>
+      <.process_navigation :if={!@visit} {assigns} />
       <p
         :if={!@authorized && Enum.any?(@blocks, &(&1 in Workspaces.operational_blocks()))}
         id="operations-denied"
@@ -1446,13 +1588,21 @@ defmodule InstantflowWeb.ProcessLive do
             data-scope={OrderDraft.scope_key(@current_scope, @visit)}
           >
           </div>
-          <h2>{@visit.session.resource_name} · Atendimento #{@visit.session.id}</h2>
+          <p class="visit-context">{@process_name} · Atendimento #{@visit.session.id}</p>
+          <h1>{@visit.session.resource_name}</h1>
           <p>
-            {@labels["actor"]}: {Operations.actor_name(@visit.session)} · Dia operacional: {@visit.session.business_date}
+            {@labels["actor"]}: {Operations.actor_name(@visit.session)} · Dia operacional: {Calendar.strftime(
+              @visit.session.business_date,
+              "%d/%m/%Y"
+            )}
           </p>
-          <.link navigate={
-            ~p"/o/#{@current_scope.organization.slug}/processos/#{@workflow_id}/registros/#{@visit.session.ticket_id}"
-          }>Histórico do fluxo</.link>
+          <details id="visit-navigation" phx-mounted={JS.ignore_attributes("open")}>
+            <summary>Navegar no processo</summary>
+            <.process_navigation {assigns} />
+            <.link navigate={
+              ~p"/o/#{@current_scope.organization.slug}/processos/#{@workflow_id}/registros/#{@visit.session.ticket_id}"
+            }>Histórico do fluxo</.link>
+          </details>
           <p :if={@visit.session.status == "archived"} id="visit-archived">
             Atendimento arquivado sem quitação. O valor histórico foi preservado; o recurso está disponível para um novo atendimento.
           </p>
@@ -1493,14 +1643,23 @@ defmodule InstantflowWeb.ProcessLive do
           >Restaurar lote para edição</button>
           <button id="discard-order-draft" type="button" class="btn" phx-click="discard-order-draft">Descartar rascunho</button>
         </section>
-        <%= for block <- @blocks do %>
+        <%= for block <- working_blocks(@blocks, @visit) do %>
           <%= case block do %>
             <% "records" -> %>
               <.records_block {assigns} />
             <% "catalog" -> %>
               <.catalog_block :if={@authorized && @can_configure} {assigns} />
             <% "resources" -> %>
-              <.resources_block :if={@authorized} {assigns} />
+              <details
+                :if={@authorized && @visit}
+                id="visit-resources"
+                class="visit-disclosure"
+                phx-mounted={JS.ignore_attributes("open")}
+              >
+                <summary>{@labels["resources"]}</summary>
+                <.resources_block {assigns} />
+              </details>
+              <.resources_block :if={@authorized && !@visit} {assigns} />
             <% "items" -> %>
               <.items_block :if={@authorized && @can_operate && @visit} {assigns} />
             <% "batches" -> %>
@@ -1508,7 +1667,16 @@ defmodule InstantflowWeb.ProcessLive do
             <% "settlement" -> %>
               <.settlement_block :if={@authorized && @visit} {assigns} />
             <% "daily_summary" -> %>
-              <.daily_summary_block :if={@authorized} {assigns} />
+              <details
+                :if={@authorized && @visit}
+                id="visit-report"
+                class="visit-disclosure"
+                phx-mounted={JS.ignore_attributes("open")}
+              >
+                <summary>Resumo do dia</summary>
+                <.daily_summary_block {assigns} />
+              </details>
+              <.daily_summary_block :if={@authorized && !@visit} {assigns} />
             <% "finance_setup" -> %>
               <.finance_setup_block {assigns} />
             <% "finance_summary" -> %>

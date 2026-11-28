@@ -21,6 +21,13 @@ defmodule Instantflow.Presentation do
     do:
       "A equipe responsável pela análise vai conferir o arquivo e liberar ou recusar o documento."
 
+  # Published models can describe the input unit in the field label. Read surfaces show reais.
+  def read_label(%{"type" => "money", "currency" => "BRL", "label" => label}) do
+    String.replace(label, ~r/\s+(?:em centavos(?:\s*\(BRL\))?|\(centavos\))$/iu, " (BRL)")
+  end
+
+  def read_label(%{"label" => label}), do: label
+
   def datetime_labels(cells, zone) do
     instants =
       for {"datetime", value} <- cells,

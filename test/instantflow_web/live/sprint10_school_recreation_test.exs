@@ -117,6 +117,8 @@ defmodule InstantflowWeb.Sprint10SchoolRecreationTest do
     {:ok, it_data} = WorkflowRuntime.get(it, id)
     [failed] = Enum.filter(it_data.deliveries, &(&1.kind == "simulate_provisioning"))
 
+    it_page |> element("#review-#{Copy.key("finish")}") |> render_click()
+
     it_page
     |> form("#transition-form", action: %{reason: ""})
     |> render_submit(%{"transition" => Copy.key("finish")})
@@ -356,7 +358,7 @@ defmodule InstantflowWeb.Sprint10SchoolRecreationTest do
       {:ok, dashboard, _} =
         live(login(build_conn(), finance), ~p"/o/horizonte/processos/#{v.workflow_id}")
 
-      assert has_element?(dashboard, "#process-finance-summary", "4000")
+      assert has_element?(dashboard, "#process-finance-summary dd", "R$ 40,00")
       assert has_element?(dashboard, "#open-process-record-#{id}")
     end
   end
@@ -383,7 +385,7 @@ defmodule InstantflowWeb.Sprint10SchoolRecreationTest do
         |> LazyHTML.attribute("phx-value-key")
 
       editor |> form("#template-item-form") |> render_submit()
-      assert has_element?(editor, "#selected-item", selected)
+      assert has_element?(editor, "#item-properties .editor-item-meta", selected)
       refute has_element?(editor, "#flash-error")
     end
 
@@ -448,6 +450,8 @@ defmodule InstantflowWeb.Sprint10SchoolRecreationTest do
 
   defp transition(actor, v, id, edge, reason \\ "") do
     page = record(actor, v, id)
+
+    page |> element("#review-#{Copy.key(edge)}") |> render_click()
 
     page
     |> form("#transition-form", action: %{reason: reason})

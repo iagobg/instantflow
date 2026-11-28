@@ -159,58 +159,57 @@ defmodule InstantflowWeb.TemplatesLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} navigation={@workspace_navigation}>
-      <div class="page-heading">
-        <div>
-          <p class="eyebrow">ADMINISTRAÇÃO</p><h1>Modelos de fluxo</h1><p>
-            Prepare, revise e publique os processos da organização.
-          </p>
-        </div>
-      </div>
-      <div class="template-grid">
-        <section class="card">
-          <h2>Criar um processo</h2><p>
-            Escolha uma estrutura inicial. Os exemplos são copiáveis e só aparecem na organização após publicação.
-          </p>
-          <.form for={@new_form} id="new-workflow-form" phx-change="prepare-workflow" phx-submit="new">
-            <.input
-              field={@new_form[:name]}
-              label="Nome do processo"
-              required
-              maxlength="200"
-              phx-debounce="blur"
-            />
-            <.input
-              field={@new_form[:type]}
-              type="select"
-              label="Estrutura inicial"
-              options={[
-                {"Formulário e aprovações", "form"},
-                {"Atendimento com catálogo, recursos e lotes", "item_service"},
-                {"Pedidos de restaurante (exemplo)", "restaurant"},
-                {"Matrícula com documentos (exemplo)", "enrollment"},
-                {"Ocorrência confidencial (exemplo)", "incident"},
-                {"Compra com orçamento (exemplo)", "requisition"},
-                {"Viagem com aprovações (exemplo)", "field_trip"}
-              ]}
-            />
-            <details id="workflow-key-settings">
-              <summary>Identificador técnico (opcional)</summary>
-              <p>
-                O identificador é gerado a partir do nome. Se já estiver em uso, será acrescentado um sufixo.
-              </p>
+      <div id="model-library">
+        <header class="library-heading">
+          <h1>Modelos de fluxo</h1>
+          <details id="new-model-panel" phx-mounted={JS.ignore_attributes("open")}>
+            <summary class="btn primary"><.icon name="hero-plus" /> Criar processo</summary>
+            <.form
+              for={@new_form}
+              id="new-workflow-form"
+              phx-change="prepare-workflow"
+              phx-submit="new"
+            >
               <.input
-                field={@new_form[:key]}
-                label="Escolher outro identificador"
-                placeholder={Templates.suggested_key(@new_form[:name].value)}
-                pattern="[a-z][a-z0-9_]{0,63}"
-                maxlength="64"
+                field={@new_form[:name]}
+                label="Nome do processo"
+                required
+                maxlength="200"
                 phx-debounce="blur"
               />
-            </details>
-            <button id="new-workflow" class="btn primary" phx-disable-with="Criando…">Criar rascunho</button>
-          </.form>
-        </section>
-        <section id="existing-drafts" class="card">
+              <.input
+                field={@new_form[:type]}
+                type="select"
+                label="Estrutura inicial"
+                options={[
+                  {"Formulário e aprovações", "form"},
+                  {"Atendimento com catálogo, recursos e lotes", "item_service"},
+                  {"Pedidos de restaurante (exemplo)", "restaurant"},
+                  {"Matrícula com documentos (exemplo)", "enrollment"},
+                  {"Ocorrência confidencial (exemplo)", "incident"},
+                  {"Compra com orçamento (exemplo)", "requisition"},
+                  {"Viagem com aprovações (exemplo)", "field_trip"}
+                ]}
+              />
+              <details id="workflow-key-settings">
+                <summary>Identificador técnico (opcional)</summary>
+                <p>
+                  O identificador é gerado a partir do nome. Se já estiver em uso, será acrescentado um sufixo.
+                </p>
+                <.input
+                  field={@new_form[:key]}
+                  label="Escolher outro identificador"
+                  placeholder={Templates.suggested_key(@new_form[:name].value)}
+                  pattern="[a-z][a-z0-9_]{0,63}"
+                  maxlength="64"
+                  phx-debounce="blur"
+                />
+              </details>
+              <button id="new-workflow" class="btn primary" phx-disable-with="Criando…">Criar rascunho</button>
+            </.form>
+          </details>
+        </header>
+        <section id="existing-drafts">
           <h2>Rascunhos</h2><div id="template-drafts" phx-update="stream">
             <p id="template-drafts-empty" class="empty-state">Nenhum rascunho nesta organização.</p>
             <article :for={{id, draft} <- @streams.drafts} id={id} class="request-row">
@@ -220,93 +219,104 @@ defmodule InstantflowWeb.TemplatesLive do
                   else: "Em preparação"}</small>
               </div><.link
                 id={"open-draft-#{draft.id}"}
+                aria-label={"Abrir #{draft.definition["name"]}, revisão #{draft.revision}"}
                 navigate={~p"/o/#{@current_scope.organization.slug}/modelos/#{draft.id}"}
                 class="btn"
               >Abrir</.link>
             </article>
           </div>
         </section>
-      </div>
-      <details id="template-import" class="card template-section">
-        <summary>Importar modelo JSON</summary><p>
-          Somente a definição será importada. Mapeamentos locais precisam de revisão; a publicação é uma ação separada.
-        </p>
-        <.form
-          for={@import_form}
-          id="import-template-form"
-          phx-submit="import"
-          phx-change="validate-upload"
+        <section id="published-models">
+          <h2>Últimas versões publicadas</h2><p>
+            Clonar cria um rascunho independente da versão em uso.
+          </p><div id="template-versions" phx-update="stream">
+            <p id="template-versions-empty" class="empty-state">Nenhuma versão publicada.</p>
+            <article :for={{id, version} <- @streams.versions} id={id} class="request-row">
+              <div>
+                <strong>{version.definition["name"]}</strong><small>Versão {version.number}</small>
+              </div><div class="version-actions">
+                <button
+                  id={"clone-version-#{version.id}"}
+                  aria-label={"Clonar para editar #{version.definition["name"]}, versão #{version.number}"}
+                  class="btn"
+                  phx-click="clone"
+                  phx-value-id={version.id}
+                >Clonar para editar</button><button
+                  id={"export-version-#{version.id}"}
+                  aria-label={"Revisar exportação de #{version.definition["name"]}, versão #{version.number}"}
+                  class="btn"
+                  phx-click="export"
+                  phx-value-id={version.id}
+                >Revisar exportação</button>
+              </div>
+            </article>
+          </div>
+        </section>
+        <section
+          :if={@export}
+          id="export-preview"
+          tabindex="-1"
+          phx-mounted={JS.focus()}
+          class="card template-section"
         >
-          <.input
-            field={@import_form[:workflow_id]}
-            type="select"
-            label="Destino"
-            options={@targets}
-            prompt="Criar um modelo independente"
-          />
-          <.input
-            field={@import_form[:key]}
-            label="Nova chave (opcional, apenas para novo modelo)"
-            pattern="[a-z][a-z0-9_]{0,63}"
-            maxlength="64"
-          />
-          <label for={@uploads.template.ref}>Arquivo JSON (até 1 MiB)</label><.live_file_input upload={
-            @uploads.template
-          } />
-          <p :for={error <- upload_errors(@uploads.template)} role="alert">
-            {upload_message(error)}
+          <h2>Revisão da exportação</h2><p>
+            {@export.status}. Somente estrutura, rótulos e regras; sem mapeamentos locais, pessoas ou solicitações.
+          </p><p>O conteúdo pode revelar práticas da organização. Revise antes de compartilhar.</p><p>
+            SHA-256: <code>{@export.digest}</code>
+          </p><pre id="export-json">{@export.json}</pre><a
+            id="download-template"
+            class="btn primary"
+            href={"data:application/json;charset=utf-8," <> URI.encode(@export.json, &URI.char_unreserved?/1)}
+            download="modelo-publicado.json"
+          >Baixar JSON revisado</a>
+        </section>
+        <details id="template-import" class="card template-section">
+          <summary>Importar modelo JSON</summary><p>
+            Somente a definição será importada. Mapeamentos locais precisam de revisão; a publicação é uma ação separada.
           </p>
-          <div :for={entry <- @uploads.template.entries} id={"upload-#{entry.ref}"}>
-            <p>{entry.client_name} · {entry.progress}%</p><p
-              :for={error <- upload_errors(@uploads.template, entry)}
-              role="alert"
-            >
+          <.form
+            for={@import_form}
+            id="import-template-form"
+            phx-submit="import"
+            phx-change="validate-upload"
+          >
+            <.input
+              field={@import_form[:workflow_id]}
+              type="select"
+              label="Destino"
+              options={@targets}
+              prompt="Criar um modelo independente"
+            />
+            <.input
+              field={@import_form[:key]}
+              label="Nova chave (opcional, apenas para novo modelo)"
+              pattern="[a-z][a-z0-9_]{0,63}"
+              maxlength="64"
+            />
+            <label for={@uploads.template.ref}>Arquivo JSON (até 1 MiB)</label><.live_file_input upload={
+              @uploads.template
+            } />
+            <p :for={error <- upload_errors(@uploads.template)} role="alert">
               {upload_message(error)}
             </p>
-          </div>
-          <.input
-            field={@import_form[:json]}
-            type="textarea"
-            label="Ou cole o JSON"
-            maxlength="1048576"
-          />
-          <button id="import-template" class="btn primary" phx-disable-with="Validando…">Validar e criar rascunho</button>
-        </.form>
-      </details>
-      <section class="card template-section">
-        <h2>Últimas versões publicadas</h2><p>
-          Clonar cria um rascunho independente da versão em uso.
-        </p><div id="template-versions" phx-update="stream">
-          <p id="template-versions-empty" class="empty-state">Nenhuma versão publicada.</p>
-          <article :for={{id, version} <- @streams.versions} id={id} class="request-row">
-            <div>
-              <strong>{version.definition["name"]}</strong><small>Versão {version.number}</small>
-            </div><button
-              id={"clone-version-#{version.id}"}
-              class="btn"
-              phx-click="clone"
-              phx-value-id={version.id}
-            >Clonar para editar</button><button
-              id={"export-version-#{version.id}"}
-              class="btn"
-              phx-click="export"
-              phx-value-id={version.id}
-            >Revisar exportação</button>
-          </article>
-        </div>
-      </section>
-      <section :if={@export} id="export-preview" class="card template-section">
-        <h2>Revisão da exportação</h2><p>
-          {@export.status}. Somente estrutura, rótulos e regras; sem mapeamentos locais, pessoas ou solicitações.
-        </p><p>O conteúdo pode revelar práticas da organização. Revise antes de compartilhar.</p><p>
-          SHA-256: <code>{@export.digest}</code>
-        </p><pre id="export-json">{@export.json}</pre><a
-          id="download-template"
-          class="btn primary"
-          href={"data:application/json;charset=utf-8," <> URI.encode(@export.json, &URI.char_unreserved?/1)}
-          download="modelo-publicado.json"
-        >Baixar JSON revisado</a>
-      </section>
+            <div :for={entry <- @uploads.template.entries} id={"upload-#{entry.ref}"}>
+              <p>{entry.client_name} · {entry.progress}%</p><p
+                :for={error <- upload_errors(@uploads.template, entry)}
+                role="alert"
+              >
+                {upload_message(error)}
+              </p>
+            </div>
+            <.input
+              field={@import_form[:json]}
+              type="textarea"
+              label="Ou cole o JSON"
+              maxlength="1048576"
+            />
+            <button id="import-template" class="btn primary" phx-disable-with="Validando…">Validar e criar rascunho</button>
+          </.form>
+        </details>
+      </div>
     </Layouts.app>
     """
   end

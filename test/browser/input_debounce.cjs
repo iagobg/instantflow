@@ -86,7 +86,7 @@ async function saved(page, previous) {
     const typing = await open(context, 'typing');
     assert.equal(await typing.page.locator('#section-request-summary').getAttribute('phx-debounce'), null);
     await dirty(typing.page, 'Immediate first edit ');
-    assert.equal(await typing.page.locator('#transition-submit').isDisabled(), true);
+    assert.equal(await typing.page.locator('#review-submit').isDisabled(), true);
     typing.events.sent.length = 0;
     const typingAck = typing.events.ack('draft');
     await typing.page.locator('#section-request-summary').pressSequentially('abcdefghijklmnop', {delay: 10});
@@ -114,6 +114,9 @@ async function saved(page, previous) {
     checks.push('An immediate save cancels the pending debounce and persists every current character.');
 
     const reason = await open(context, 'reason');
+    await reason.page.locator('#other-case-actions summary').click();
+    await reason.page.locator('#review-cancel_draft').click();
+    await reason.page.locator('#transition-cancel_draft').waitFor();
     await reason.page.evaluate(() => {
       const input = document.querySelector('#transition-form textarea');
       input.value = 'Required reason submitted before debounce';

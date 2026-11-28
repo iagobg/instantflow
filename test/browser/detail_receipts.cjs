@@ -83,20 +83,27 @@ async function run() {
     await withLostReply(browser, errors, {
       actor: 'staff', command: 'transition', submit: '#transition-correct', confirmed: false,
       prepare: async page => {
+        await page.locator("#other-case-actions summary").click()
+        await page.locator("#review-correct").click()
         assert.equal(await page.locator('[name="action[reason]"]').inputValue(), '')
+        // Whitespace satisfies native presence validation and is rejected by the command.
+        await page.locator('[name="action[reason]"]').fill(' ')
+        await page.locator('#transition-family-instruction').fill(' ')
       },
       verify: async page => {
-        await page.locator('#transition-correct').waitFor()
+        await page.locator('#review-correct, #transition-correct').first().waitFor({state: 'attached'})
       }
     })
     await withLostReply(browser, errors, {
       actor: 'staff', command: 'transition', submit: '#transition-correct',
       prepare: async page => {
+        await page.locator("#other-case-actions summary").click()
+        await page.locator("#review-correct").click()
         await page.locator('[name="action[reason]"]').fill('Conferir os dados da matrícula.')
         await page.locator('#transition-family-instruction').fill('Confira o ano escolar e reenvie a matrícula.')
       },
       verify: async page => {
-        assert.equal(await page.locator('#transition-correct').count(), 0)
+        assert.equal(await page.locator('#review-correct').count(), 0)
         const family = await session(browser, base, fixture.email, errors)
         await family.goto(base + fixture.path)
         await family.locator(online).waitFor()
@@ -112,7 +119,7 @@ async function run() {
         await family.locator('#participant-correction-sent').waitFor()
         await family.locator('#participant-status').filter({hasText: 'Verificação de documentos'}).waitFor()
         assert.equal(await family.locator('#participant-correction').count(), 0)
-        await page.locator('#transition-correct').waitFor()
+        await page.locator('#review-correct').waitFor({state: 'attached'})
         await family.context().close()
       }
     })

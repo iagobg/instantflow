@@ -53,7 +53,8 @@ defmodule InstantflowWeb.EnrollmentStaffCorrectionLiveTest do
     {:ok, record, _} =
       live(login(conn, f.admin), ~p"/o/horizonte/solicitacoes/#{f.enrollment.id}")
 
-    assert has_element?(record, "#case-action-summary a[href='#transition-family-instruction']")
+    refute has_element?(record, "#transition-family-instruction")
+    record |> element("#other-case-actions #review-correct") |> render_click()
     assert has_element?(record, "label[for=action_reason]", "interno")
 
     record

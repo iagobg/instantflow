@@ -20,6 +20,12 @@ defmodule InstantflowWeb.RequestLiveTest do
     assert has_element?(view, "#section-form-request")
     view |> form("#section-form-request", section: values()) |> render_submit()
 
+    refute has_element?(view, "#transition-submit")
+    render_hook(view, "transition", %{"transition" => "submit", "action" => %{"reason" => ""}})
+    assert [draft] = Repo.all(Ticket)
+    assert draft.stage == "draft"
+    view |> element("#review-submit") |> render_click()
+
     view
     |> form("#transition-form", action: %{reason: ""})
     |> render_submit(%{"transition" => "submit"})

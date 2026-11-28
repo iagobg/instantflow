@@ -19,6 +19,8 @@ defmodule InstantflowWeb.TransitionFeedbackLiveTest do
     {:ok, _} = WorkflowFixtures.save(f.requester, id, %{"summary" => "Exemplo"})
     {:ok, detail, _} = live(login(build_conn(), f.requester), ~p"/o/horizonte/solicitacoes/#{id}")
 
+    detail |> element("#review-submit") |> render_click()
+
     detail
     |> form("#transition-form", action: %{reason: ""})
     |> render_submit(%{"transition" => "submit"})
@@ -34,6 +36,8 @@ defmodule InstantflowWeb.TransitionFeedbackLiveTest do
     {:ok, _} = WorkflowFixtures.save(f.requester, id, WorkflowFixtures.values())
     {:ok, _} = WorkflowFixtures.transition(f.requester, id, "submit")
     {:ok, review, _} = live(login(build_conn(), f.reviewer), ~p"/o/horizonte/solicitacoes/#{id}")
+
+    review |> element("#review-approve") |> render_click()
 
     review
     |> form("#transition-form", action: %{reason: ""})

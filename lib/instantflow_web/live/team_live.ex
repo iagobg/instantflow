@@ -13,8 +13,6 @@ defmodule InstantflowWeb.TeamLive do
          expires_at: nil,
          grant_form: to_form(%{}, as: :grant),
          role_options: role_options(),
-         member_options:
-           Enum.map(Identity.list_staff(socket.assigns.current_scope), &{&1.user.name, &1.id}),
          departments:
            Enum.map(Identity.departments(socket.assigns.current_scope), &{&1.name, &1.id}),
          form: to_form(Invitation.changeset(%Invitation{}, %{}))
@@ -113,6 +111,11 @@ defmodule InstantflowWeb.TeamLive do
       {"Python: consultar código", "python_source"}
     ]
 
+  defp base_role("admin"), do: "Administrador"
+  defp base_role("external"), do: "Participante externo"
+  defp base_role("parent"), do: "Responsável"
+  defp base_role(_), do: "Colaborador"
+
   defp role_label(role),
     do: Enum.find_value(role_options(), role, fn {label, key} -> if key == role, do: label end)
 
@@ -122,100 +125,14 @@ defmodule InstantflowWeb.TeamLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} navigation={@workspace_navigation}>
-      <div class="page-heading">
-        <div>
-          <p class="eyebrow">ADMINISTRAÇÃO</p><h1>Equipe e convites</h1><p>
-            Conecte as pessoas que fazem a escola acontecer.
-          </p>
-        </div>
-      </div>
-      <div class="team-grid">
-        <section class="card">
-          <h2>Pessoas da organização</h2><p>Acesso interno por departamento.</p><div class="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Pessoa</th><th scope="col">Departamento</th><th scope="col">
-                    Perfil
-                  </th>
-                </tr>
-              </thead><tbody id="staff" phx-update="stream">
-                <tr :for={{id, member} <- @streams.staff} id={id}>
-                  <td>
-                    <strong>{member.user.name}</strong><small>{member.user.email}</small><span
-                      :if={!member.active or !member.user.active}
-                      class="badge"
-                    >Acesso inativo</span>
-                  </td><td>{member.department.name}</td><td>
-                    {case member.role do
-                      "admin" -> "Administrador"
-                      "external" -> "Participante externo"
-                      "parent" -> "Responsável"
-                      _ -> "Colaborador"
-                    end}
-                    <div :for={grant <- member.grants} id={"grant-#{grant.id}"} class="grant-row">
-                      <small>{role_label(grant.role)} · {department_label(
-                        @departments,
-                        grant.department_id
-                      )}</small>
-                      <button
-                        class="btn"
-                        phx-click="revoke-grant"
-                        phx-value-id={grant.id}
-                        aria-label={"Remover permissão #{role_label(grant.role)} de #{member.user.name}"}
-                      >Remover</button>
-                    </div>
-                    <button
-                      :if={member.active and member.id != @current_scope.id}
-                      id={"revoke-member-#{member.id}"}
-                      class="btn"
-                      phx-click="revoke-member"
-                      phx-value-id={member.id}
-                      data-confirm="Revogar o acesso desta pessoa à organização?"
-                    >Revogar acesso</button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-        <section class="card">
-          <h2>Permissões por departamento</h2>
-          <p>
-            Cada perfil se aplica ao departamento escolhido. A administração não concede acesso automático às solicitações.
-          </p>
-          <.form for={@grant_form} id="grant-form" phx-submit="grant">
-            <.input
-              field={@grant_form[:membership_id]}
-              label="Pessoa"
-              type="select"
-              options={@member_options}
-              prompt="Selecione"
-              required
-            />
-            <.input
-              field={@grant_form[:department_id]}
-              label="Departamento"
-              type="select"
-              options={@departments}
-              prompt="Selecione"
-              required
-            />
-            <.input
-              field={@grant_form[:role]}
-              label="Perfil local"
-              type="select"
-              options={@role_options}
-              prompt="Selecione"
-              required
-            />
-            <button class="btn primary" id="grant-access" phx-disable-with="Concedendo…">Conceder permissão</button>
-          </.form>
-        </section>
-        <section class="card">
-          <span class="badge sim">◇ Envio simulado</span><h2>Convidar uma pessoa</h2><p>
-            O convite é válido por 48 horas e pode ser usado uma única vez.
-          </p><.form for={@form} id="invite-form" phx-submit="invite">
+      <div id="team-directory">
+        <header class="directory-heading">
+          <h1>Equipe e convites</h1>
+        </header>
+        <details id="team-invitation" phx-mounted={JS.ignore_attributes("open")}>
+          <summary>Convidar uma pessoa</summary>
+          <p>Envio simulado. O código vale por 48 horas e pode ser usado uma única vez.</p>
+          <.form for={@form} id="invite-form" phx-submit="invite">
             <.input
               field={@form[:email]}
               type="email"
@@ -249,7 +166,84 @@ defmodule InstantflowWeb.TeamLive do
               ~p"/convite"
             }>Abrir aceitação de convite <.icon name="hero-arrow-right" /></.link>
           </div>
-        </section>
+        </details>
+        <h2>Pessoas da organização</h2>
+        <div id="staff" phx-update="stream">
+          <article :for={{id, member} <- @streams.staff} id={id}>
+            <details
+              id={"permissions-#{member.id}"}
+              name="team-permissions"
+              phx-mounted={JS.ignore_attributes("open")}
+            >
+              <summary>
+                <span class="member-identity"><strong>{member.user.name}</strong><small>{member.user.email}</small></span>
+                <span class="member-role">
+                  {member.department.name} · {base_role(member.role)}
+                  <strong :if={!member.active or !member.user.active}>Acesso inativo</strong>
+                </span>
+                <span class="member-count">{length(member.grants)} {if length(member.grants) == 1,
+                  do: "permissão",
+                  else: "permissões"} <.icon name="hero-chevron-down" /></span>
+              </summary>
+              <div class="member-editor">
+                <h3>Permissões de {member.user.name}</h3>
+                <p :if={member.grants == []}>Nenhuma permissão local.</p>
+                <div :for={grant <- member.grants} id={"grant-#{grant.id}"} class="member-grant">
+                  <% department = department_label(@departments, grant.department_id) %>
+                  <span>{department} · <strong>{role_label(grant.role)}</strong></span>
+                  <button
+                    type="button"
+                    class="btn"
+                    phx-click="revoke-grant"
+                    phx-value-id={grant.id}
+                    aria-label={"Remover #{role_label(grant.role)} de #{member.user.name} em #{department}"}
+                    data-confirm={"Remover a permissão #{role_label(grant.role)} de #{member.user.name} em #{department}?"}
+                  >Remover</button>
+                </div>
+                <.form
+                  :if={member.active}
+                  for={@grant_form}
+                  id={"grant-form-#{member.id}"}
+                  phx-submit="grant"
+                  class="grant-fields"
+                >
+                  <input type="hidden" name="grant[membership_id]" value={member.id} />
+                  <.input
+                    field={@grant_form[:department_id]}
+                    id={"grant-department-#{member.id}"}
+                    label="Departamento"
+                    type="select"
+                    options={@departments}
+                    prompt="Selecione"
+                    required
+                  />
+                  <.input
+                    field={@grant_form[:role]}
+                    id={"grant-role-#{member.id}"}
+                    label="Perfil local"
+                    type="select"
+                    options={@role_options}
+                    prompt="Selecione"
+                    required
+                  />
+                  <button
+                    id={"grant-access-#{member.id}"}
+                    class="btn"
+                    phx-disable-with="Concedendo…"
+                  >Conceder permissão</button>
+                </.form>
+                <button
+                  :if={member.active and member.id != @current_scope.id}
+                  id={"revoke-member-#{member.id}"}
+                  class="btn"
+                  phx-click="revoke-member"
+                  phx-value-id={member.id}
+                  data-confirm={"Revogar o acesso de #{member.user.name} à organização?"}
+                >Revogar acesso à organização</button>
+              </div>
+            </details>
+          </article>
+        </div>
       </div>
     </Layouts.app>
     """

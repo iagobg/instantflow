@@ -79,6 +79,7 @@ async function run() {
     assert.ok(await page.locator('#ticket-search-page-previous').isEnabled())
     assert.match(await page.locator('#board-pagination-draft').innerText(), /3\s*\/\s*3/)
 
+    await peer.locator('#review-submit').click()
     await peer.locator('#transition-submit').click()
     await page.locator(card).waitFor({state: 'detached'})
     await assertFocused(page, '#board-heading-draft, #record_filter_stage')

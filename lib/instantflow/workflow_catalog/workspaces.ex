@@ -99,26 +99,37 @@ defmodule Instantflow.WorkflowCatalog.Workspaces do
   @doc false
   def page(query, filters) do
     query =
-      if is_binary(filters["query"]) and String.trim(filters["query"]) != "" do
-        term = "%" <> String.slice(String.trim(filters["query"]), 0, 100) <> "%"
-        from v in query, where: ilike(fragment("?->>'name'", v.definition), ^term)
-      else
-        query
-      end
-
-    query =
       if is_integer(filters["workflow_id"]),
         do: from(v in query, where: v.workflow_id == ^filters["workflow_id"]),
         else: query
 
-    total = Repo.aggregate(query, :count)
+    {rows_query, total, available} =
+      if is_binary(filters["query"]) and String.trim(filters["query"]) != "" do
+        term = "%" <> String.slice(String.trim(filters["query"]), 0, 100) <> "%"
+        matches = dynamic([v], ilike(fragment("?->>'name'", v.definition), ^term))
+
+        {available, matched} =
+          Repo.one!(
+            from v in query,
+              select:
+                {count(), filter(count(), ilike(fragment("?->>'name'", v.definition), ^term))}
+          )
+
+        {where(query, ^matches), matched, available}
+      else
+        total = Repo.aggregate(query, :count)
+        {query, total, total}
+      end
+
     pages = max(1, ceil(total / 25))
     number = min(page_number(filters["page"]), pages)
 
     rows =
-      Repo.all(from v in query, order_by: v.workflow_id, limit: 25, offset: ^((number - 1) * 25))
+      Repo.all(
+        from v in rows_query, order_by: v.workflow_id, limit: 25, offset: ^((number - 1) * 25)
+      )
 
-    %{rows: rows, page: number, pages: pages, total: total}
+    %{rows: rows, page: number, pages: pages, total: total, available: available}
   end
 
   @doc false
@@ -202,7 +213,7 @@ defmodule Instantflow.WorkflowCatalog.Workspaces do
     end
   end
 
-  defp empty, do: %{rows: [], page: 1, pages: 1, total: 0}
+  defp empty, do: %{rows: [], page: 1, pages: 1, total: 0, available: 0}
   defp page_number(n) when is_integer(n) and n > 0, do: min(n, 1_000_000_000)
 
   defp page_number(n) when is_binary(n) and byte_size(n) <= 18 do

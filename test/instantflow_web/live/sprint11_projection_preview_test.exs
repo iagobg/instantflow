@@ -39,8 +39,8 @@ defmodule InstantflowWeb.Sprint11ProjectionPreviewTest do
     assert has_element?(page, "#open-process-record-#{id}", String.duplicate("α", 80) <> "…")
     page |> element("#record_presentations-wide") |> render_click()
     assert has_element?(page, "#process-record-preview-note")
-    assert has_element?(page, "#process-records dd", String.duplicate("α", 80) <> "…")
-    refute has_element?(page, "#process-records dd", "FULL_DETAIL_END")
+    assert has_element?(page, "#process-records td", String.duplicate("α", 80) <> "…")
+    refute has_element?(page, "#process-records td", "FULL_DETAIL_END")
     page |> element("#open-process-record-#{id}") |> render_click()
 
     {:ok, detail, _} =

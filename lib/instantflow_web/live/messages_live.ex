@@ -1,5 +1,6 @@
 defmodule InstantflowWeb.MessagesLive do
   use InstantflowWeb, :live_view
+  import InstantflowWeb.PaginationControls, only: [collection_count: 1]
   alias Instantflow.Delivery.Curated
 
   def mount(_, _, socket), do: {:ok, assign(socket, page_title: "Mensagens compartilhadas")}
@@ -11,7 +12,13 @@ defmodule InstantflowWeb.MessagesLive do
         _ -> -1
       end
 
-    {:noreply, socket |> assign(workflow_id: id, params: params) |> load()}
+    paging? =
+      socket.assigns[:workflow_id] == id && socket.assigns.params["page"] != params["page"]
+
+    socket = socket |> assign(workflow_id: id, params: params) |> load()
+
+    {:noreply,
+     if(paging?, do: push_event(socket, "results-focus", %{id: "inbox-results"}), else: socket)}
   end
 
   def handle_info(_, socket), do: {:noreply, load(socket)}
@@ -31,9 +38,21 @@ defmodule InstantflowWeb.MessagesLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} navigation={@workspace_navigation}>
       <.link navigate={~p"/o/#{@current_scope.organization.slug}/processos"}>Processos</.link>
-      <h1>Mensagens compartilhadas</h1>
-      <p id="message-count">{@data.total} mensagem(ns) · Simulação de entrega</p>
-      <div id="curated-inbox" phx-update="stream">
+      <div class="collection-title">
+        <h1 id="inbox-results" tabindex="-1">Mensagens compartilhadas</h1>
+        <.collection_count
+          :if={@data.total > 0}
+          id="message-count"
+          total={@data.total}
+          nouns={~w(mensagem mensagens)}
+          compact
+        />
+      </div>
+      <p :if={@data.total == 0} id="messages-empty" role="status">
+        Nenhuma mensagem compartilhada com você.
+      </p>
+      <p :if={@data.total > 0} class="collection-note">Simulação de entrega</p>
+      <div id="curated-inbox" data-results-focus="inbox-results" phx-update="stream">
         <article :for={{id, message} <- @streams.messages} id={id} class="card">
           <h2>{message.label}</h2><p>{Instantflow.Presentation.message_status(message.status)}</p>
           <dl>
@@ -43,17 +62,25 @@ defmodule InstantflowWeb.MessagesLive do
           </dl>
         </article>
       </div>
-      <nav id="message-pages">
+      <nav
+        :if={@data.pages > 1}
+        id="message-pages"
+        data-results-focus="inbox-results"
+        class="collection-pagination"
+        aria-label="Páginas de mensagens"
+      >
         <.link
           :if={@data.page > 1}
+          class="btn"
           id="messages-previous"
           patch={
             ~p"/o/#{@current_scope.organization.slug}/processos/#{@workflow_id}/comunicacoes?page=#{@data.page - 1}"
           }
         >Anterior</.link>
-        <span>{@data.page} / {@data.pages}</span>
+        <span id="messages-page" aria-live="polite">Página {@data.page} de {@data.pages}</span>
         <.link
           :if={@data.page < @data.pages}
+          class="btn"
           id="messages-next"
           patch={
             ~p"/o/#{@current_scope.organization.slug}/processos/#{@workflow_id}/comunicacoes?page=#{@data.page + 1}"

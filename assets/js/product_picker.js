@@ -1,4 +1,5 @@
-// Pure local matching: typing never pushes a LiveView event or submits the form.
+// A complete page can be searched locally. Larger catalogs use the same input
+// and ask the server for a bounded page after typing pauses.
 export const normalizeProductSearch = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR").trim()
 
 export const ProductPicker = {
@@ -9,9 +10,12 @@ export const ProductPicker = {
     this.list = this.el.querySelector("#product-suggestions")
     this.status = this.el.querySelector("#product-selection-status")
     this.source = document.getElementById(this.el.dataset.source)
+    this.catalog = this.el.closest("#entry-catalog")
     this.products = []
     this.matches = []
     this.index = 0
+    this.pending = false
+    this.searchGeneration = 0
     this.selected = null
     this.readProducts = () => {
       this.products = Array.from(this.source.children, node => ({...node.dataset}))
@@ -19,7 +23,7 @@ export const ProductPicker = {
         this.clearSelection()
         this.status.textContent = "O catálogo mudou. Selecione o produto novamente."
       }
-      if (document.activeElement === this.input) this.renderMatches()
+      if (this.catalog.contains(document.activeElement) || !this.list.hidden) this.renderMatches()
     }
     this.clearSelection = () => {
       this.selected = null
@@ -44,8 +48,14 @@ export const ProductPicker = {
     }
     this.price = cents => new Intl.NumberFormat("pt-BR", {style: "currency", currency: "BRL"}).format(Number(cents) / 100)
     this.renderMatches = () => {
+      if (this.pending) {
+        this.matches = []
+        this.hide()
+        this.status.textContent = "Buscando no catálogo…"
+        return
+      }
       const query = normalizeProductSearch(this.input.value)
-      this.matches = this.products.filter(p => normalizeProductSearch(p.name + " " + p.category).includes(query)).slice(0, 20)
+      this.matches = this.products.filter(p => normalizeProductSearch(p.name + " " + p.category).includes(query))
       this.index = Math.min(this.index, Math.max(0, this.matches.length - 1))
       this.list.replaceChildren()
       for (const [index, product] of this.matches.entries()) {
@@ -62,8 +72,8 @@ export const ProductPicker = {
         item.append(option)
         this.list.append(item)
       }
-      this.list.hidden = false
-      this.input.setAttribute("aria-expanded", "true")
+      this.list.hidden = this.matches.length === 0
+      this.input.setAttribute("aria-expanded", String(!this.list.hidden))
       if (this.matches.length) {
         this.input.setAttribute("aria-activedescendant", "product-option-" + this.matches[this.index].productId)
         this.status.textContent = this.matches.length + " opção(ões). Enter seleciona; setas navegam."
@@ -72,7 +82,24 @@ export const ProductPicker = {
         this.status.textContent = "Nenhum produto disponível para esta busca."
       }
     }
-    this.onInput = () => { this.clearSelection(); this.index = 0; this.renderMatches() }
+    this.onInput = () => {
+      this.clearSelection()
+      this.index = 0
+      const query = this.input.value
+      const generation = ++this.searchGeneration
+      clearTimeout(this.searchTimer)
+      if (this.pending || Number(this.source.dataset.pages) > 1 || this.source.dataset.query) {
+        this.pending = true
+        this.searchTimer = setTimeout(() => {
+          this.pushEvent("search-items", {query}, () => {
+            if (generation !== this.searchGeneration) return
+            this.pending = false
+            this.readProducts()
+          })
+        }, 200)
+      }
+      this.renderMatches()
+    }
     this.onKey = event => {
       if (event.key === "Enter") {
         event.preventDefault()
@@ -82,26 +109,32 @@ export const ProductPicker = {
         event.preventDefault()
         this.index = Math.max(0, Math.min(this.matches.length - 1, this.index + (event.key === "ArrowDown" ? 1 : -1)))
         this.renderMatches()
+        this.list.querySelector('[aria-selected="true"]')?.scrollIntoView({block: "nearest"})
       } else if (event.key === "Escape") {
         event.preventDefault()
         this.hide()
       }
     }
     this.onFocus = () => { if (!this.selected) this.renderMatches() }
-    this.onBlur = () => this.hide()
+    this.onBlur = event => { if (!this.catalog.contains(event.relatedTarget)) this.hide() }
     this.input.addEventListener("input", this.onInput)
     this.input.addEventListener("keydown", this.onKey)
     this.input.addEventListener("focus", this.onFocus)
-    this.input.addEventListener("blur", this.onBlur)
+    this.catalog.addEventListener("focusout", this.onBlur)
     this.observer = new MutationObserver(this.readProducts)
     this.observer.observe(this.source, {childList: true, subtree: true, attributes: true})
     this.readProducts()
   },
+  reconnected() {
+    if (this.pending) this.onInput()
+  },
   destroyed() {
+    clearTimeout(this.searchTimer)
+    this.searchGeneration++
     this.observer.disconnect()
     this.input.removeEventListener("input", this.onInput)
     this.input.removeEventListener("keydown", this.onKey)
     this.input.removeEventListener("focus", this.onFocus)
-    this.input.removeEventListener("blur", this.onBlur)
+    this.catalog.removeEventListener("focusout", this.onBlur)
   }
 }

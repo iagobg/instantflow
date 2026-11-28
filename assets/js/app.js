@@ -25,6 +25,10 @@ import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/instantflow"
 import topbar from "../vendor/topbar"
 import {Collaboration, WorkspaceConnection, guardWorkspaceCommands} from "./collaboration"
+import {EditorNavigation} from "./editor_navigation"
+import {UnsavedWork} from "./unsaved_work"
+import {QueueReturn, resultsDOM} from "./results_focus"
+import {QueueSheets} from "./queue_sheets"
 import {ProductPicker} from "./product_picker"
 import {OperationsPrint} from "./operations_print"
 import {WorkflowGraph} from "./workflow_graph"
@@ -37,7 +41,8 @@ const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken},
-  hooks: {...colocatedHooks, BoardFocus, BoardReceipt, DetailReceipt, OrderDraft, Collaboration, WorkspaceConnection, WorkflowGraph, OperationsPrint, ProductPicker},
+  dom: resultsDOM,
+  hooks: {...colocatedHooks, QueueReturn, EditorNavigation, UnsavedWork, QueueSheets, BoardFocus, BoardReceipt, DetailReceipt, OrderDraft, Collaboration, WorkspaceConnection, WorkflowGraph, OperationsPrint, ProductPicker},
 })
 
 // Show progress bar on live navigation and form submits

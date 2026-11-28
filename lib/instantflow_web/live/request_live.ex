@@ -8,6 +8,13 @@ defmodule InstantflowWeb.RequestLive do
   alias InstantflowWeb.{DetailReceipt, RuntimeErrors}
 
   def mount(%{"id" => raw_id} = params, session, socket) do
+    socket =
+      assign(
+        socket,
+        :record_navigation,
+        InstantflowWeb.RecordNavigation.context(params["context"])
+      )
+
     id =
       case Integer.parse(raw_id) do
         {n, ""} when n > 0 and n < 9_223_372_036_854_775_807 -> n
@@ -20,7 +27,10 @@ defmodule InstantflowWeb.RequestLive do
           {:ok,
            push_navigate(socket,
              to:
-               ~p"/o/#{socket.assigns.current_scope.organization.slug}/processos/#{workflow_id}/participacao/#{page_key}/registros/#{id}"
+               InstantflowWeb.RecordNavigation.with_context(
+                 ~p"/o/#{socket.assigns.current_scope.organization.slug}/processos/#{workflow_id}/participacao/#{page_key}/registros/#{id}",
+                 socket.assigns.record_navigation
+               )
            )}
         else
           unavailable(socket)
@@ -62,7 +72,6 @@ defmodule InstantflowWeb.RequestLive do
              socket
              |> assign(
                page_title: "Solicitação ##{id}",
-               record_navigation: InstantflowWeb.RecordNavigation.context(params["context"]),
                editors: %{},
                recovered_saves: %{},
                dirty: false,
@@ -71,6 +80,7 @@ defmodule InstantflowWeb.RequestLive do
                activity_timer: nil,
                review_revision: data.ticket.revision,
                action_key: Ecto.UUID.generate(),
+               selected_edge: nil,
                reason: to_form(%{}, as: :action),
                assignment_form: to_form(%{}, as: :assignment),
                upload_form: to_form(%{}, as: :upload)
@@ -312,6 +322,38 @@ defmodule InstantflowWeb.RequestLive do
     )
   end
 
+  def handle_event("review-transition", %{"key" => key}, socket) do
+    a = socket.assigns
+
+    if !a.dirty && !a.stale && is_nil(a.selected_edge) &&
+         Enum.any?(a.data.transitions, &(&1["key"] == key)) do
+      {:noreply, assign(socket, selected_edge: key, action_key: Ecto.UUID.generate())}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event("close-transition", _, socket) do
+    {:noreply, assign(socket, selected_edge: nil, reason: to_form(%{}, as: :action))}
+  end
+
+  def handle_event(
+        "recover-transition-review",
+        %{"review_edge" => key, "review_revision" => revision, "action" => params},
+        socket
+      ) do
+    data = socket.assigns.data
+
+    if to_string(data.ticket.revision) == revision &&
+         Enum.any?(data.transitions, &(&1["key"] == key)) do
+      {:noreply, assign(socket, selected_edge: key, reason: to_form(params, as: :action))}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event("recover-transition-review", _, socket), do: {:noreply, socket}
+
   def handle_event("reason", %{"action" => params}, socket) do
     {:noreply,
      assign(socket, reason: to_form(params, as: :action), action_key: Ecto.UUID.generate())}
@@ -330,7 +372,7 @@ defmodule InstantflowWeb.RequestLive do
     socket = DetailReceipt.settled(socket, submitted)
     data = socket.assigns.data
 
-    if socket.assigns.dirty or socket.assigns.stale do
+    if socket.assigns.dirty or socket.assigns.stale or socket.assigns.selected_edge != edge do
       failure(socket, :conflict)
     else
       command = %{
@@ -365,6 +407,7 @@ defmodule InstantflowWeb.RequestLive do
           refresh(
             assign(clear_flash(socket, :error),
               reason: to_form(%{}, as: :action),
+              selected_edge: nil,
               review_revision: result["revision"],
               action_key: Ecto.UUID.generate()
             )
@@ -772,7 +815,17 @@ defmodule InstantflowWeb.RequestLive do
          |> stream(:deliveries, [], reset: true)
          |> stream(:assignments, [], reset: true)
          |> stream(:calculations, [], reset: true)
-         |> redirect(to: ~p"/o/#{socket.assigns.current_scope.organization.slug}/solicitacoes")}
+         |> redirect(to: unavailable_path(socket))}
+    end
+  end
+
+  defp unavailable_path(socket) do
+    case socket.assigns.record_navigation do
+      %{"source" => "queue"} = context ->
+        InstantflowWeb.RecordNavigation.return_path(socket.assigns.current_scope, nil, context)
+
+      _ ->
+        ~p"/o/#{socket.assigns.current_scope.organization.slug}/solicitacoes"
     end
   end
 
@@ -781,7 +834,7 @@ defmodule InstantflowWeb.RequestLive do
       {:ok,
        socket
        |> put_flash(:error, "Solicitação não encontrada ou sem acesso.")
-       |> push_navigate(to: ~p"/o/#{socket.assigns.current_scope.organization.slug}/solicitacoes")}
+       |> push_navigate(to: unavailable_path(socket))}
 
   defp load(socket, %{
          data: data,
@@ -820,6 +873,14 @@ defmodule InstantflowWeb.RequestLive do
           socket,
           &cancel_upload(&2, :private_document, &1.ref)
         )
+      else
+        socket
+      end
+
+    socket =
+      if socket.assigns.selected_edge &&
+           !Enum.any?(data.transitions, &(&1["key"] == socket.assigns.selected_edge)) do
+        assign(socket, selected_edge: nil, reason: to_form(%{}, as: :action))
       else
         socket
       end
@@ -1052,12 +1113,71 @@ defmodule InstantflowWeb.RequestLive do
   defp operation_label("save:" <> _), do: "Formulário salvo"
   defp operation_label(operation), do: operation
 
+  defp decision_evidence(data, edges) do
+    amount_refs = Enum.map(edges, & &1["amount_field"])
+    required_refs = Enum.flat_map(edges, &(&1["required_fields"] || []))
+    sections = Map.new(data.sections, &{&1.key, &1.values})
+
+    fields =
+      for section <- data.section_definitions,
+          field <- section["fields"],
+          ref = section["key"] <> "." <> field["key"],
+          value <- [get_in(sections, [section["key"], field["key"]])],
+          ref in amount_refs or ref in required_refs or
+            (field["type"] != "attachment" and value not in [nil, "", []]) do
+        rank =
+          cond do
+            ref in amount_refs -> 0
+            ref in required_refs -> 1
+            field["type"] in ~w(text short_text long_text) -> 2
+            true -> 3
+          end
+
+        label =
+          if ref in amount_refs, do: "Valor da operação", else: Presentation.read_label(field)
+
+        {rank, label, format_field(field, value, data, section["key"]), section["key"]}
+      end
+
+    {required, context} =
+      fields |> Enum.sort_by(&elem(&1, 0)) |> Enum.split_while(&(elem(&1, 0) < 2))
+
+    required ++ Enum.take(context, max(3 - length(required), 0))
+  end
+
+  defp choose_transition(assigns) do
+    ~H"""
+    <button
+      id={"review-#{@edge["key"]}"}
+      type="button"
+      class={["btn", @primary && "primary"]}
+      phx-click="review-transition"
+      phx-value-key={@edge["key"]}
+      disabled={@blocked}
+    >
+      {@edge["label"]}<.icon name="hero-arrow-right" />
+    </button>
+    """
+  end
+
   def render(assigns) do
+    edges = assigns.data.transitions
+
+    {forward, alternatives} =
+      Enum.split_with(edges, &(&1["kind"] in ~w(forward resubmission) && !&1["resets_work"]))
+
+    selected = Enum.find(assigns.data.transitions, &(&1["key"] == assigns.selected_edge))
+
     assigns =
-      assign(
-        assigns,
-        :family_correction?,
-        Enum.any?(assigns.data.transitions, & &1["family_instruction"])
+      assign(assigns,
+        forward: forward,
+        alternatives: alternatives,
+        selected: selected,
+        evidence:
+          decision_evidence(
+            assigns.data,
+            if(selected, do: [selected], else: edges)
+          )
       )
 
     ~H"""
@@ -1065,26 +1185,27 @@ defmodule InstantflowWeb.RequestLive do
       flash={@flash}
       current_scope={@current_scope}
       navigation={@workspace_navigation}
-      unsaved={
-        @dirty or Enum.any?(~w(reason family_instruction), &(@reason.params[&1] not in [nil, ""]))
-      }
+      unsaved={@dirty}
+      guard_departure
     >
       <.link
         id="record-back-process"
         navigate={
-          InstantflowWeb.RecordNavigation.process_path(
+          InstantflowWeb.RecordNavigation.return_path(
             @current_scope,
             @data.ticket.workflow_id,
             @record_navigation
           )
         }
-      >← Voltar ao processo</.link>
+      >{if @record_navigation["source"] == "queue",
+        do: "← Voltar às solicitações",
+        else: "← Voltar ao processo"}</.link>
       <div class="page-heading request-heading">
         <div>
           <p class="eyebrow">{@data.version.definition["name"]} · VERSÃO {@data.version.number}</p><h1>
             Solicitação #{@data.ticket.id}
-          </h1><p>Revisão {@data.ticket.revision} · {stage_label(@data)}</p>
-        </div><span class="badge">{stage_label(@data)}</span>
+          </h1><p>Revisão {@data.ticket.revision}</p>
+        </div>
       </div>
       <div id="case-editing-presence" aria-live="polite">
         <p
@@ -1102,8 +1223,20 @@ defmodule InstantflowWeb.RequestLive do
         class="card case-action-summary"
         aria-labelledby="case-action-heading"
       >
-        <h2 id="case-action-heading">Próxima ação</h2>
-        <p id="case-action-status" role="status">
+        <header class="decision-heading">
+          <h2 id="case-action-heading" tabindex="-1">{stage_label(@data)}</h2>
+        </header>
+        <dl :if={@evidence != []} id="case-decision-evidence">
+          <div :for={{rank, label, value, section} <- @evidence}>
+            <dt><.link href={"#section-heading-#{section}"}>{label}</.link></dt>
+            <dd class={if rank >= 2, do: "evidence-excerpt"}>{value}</dd>
+          </div>
+        </dl>
+        <p
+          :if={@dirty or @stale or @data.archived? or @data.transitions == []}
+          id="case-action-status"
+          role="status"
+        >
           <%= cond do %>
             <% @data.archived? -> %>
               Este registro está arquivado e disponível apenas para consulta.
@@ -1113,8 +1246,6 @@ defmodule InstantflowWeb.RequestLive do
               Revise os dados atualizados e confirme a revisão antes de avançar.
             <% @data.transitions == [] -> %>
               Nenhuma ação disponível para seu perfil nesta etapa.
-            <% true -> %>
-              Escolha uma ação abaixo. As condições serão verificadas ao confirmar.
           <% end %>
         </p>
         <ul :if={@dirty} id="case-pending-forms">
@@ -1127,22 +1258,109 @@ defmodule InstantflowWeb.RequestLive do
         </ul>
         <.link :if={@stale} href="#review-request">Revisar dados atuais</.link>
         <nav
-          :if={not @data.archived?}
-          class="process-page-tabs"
+          :if={!@selected && @data.transitions != []}
+          class="decision-actions"
           aria-label="Ações disponíveis nesta etapa"
         >
-          <.link
-            :for={edge <- @data.transitions}
-            href={
-              if edge["family_instruction"],
-                do: "#transition-family-instruction",
-                else: "#transition-#{edge["key"]}"
-            }
-            class="btn"
-          >
-            {edge["label"]}
-          </.link>
+          <.choose_transition
+            :for={edge <- @forward}
+            edge={edge}
+            primary={true}
+            blocked={@dirty or @stale}
+          />
+          <details :if={@alternatives != []} id="other-case-actions">
+            <summary>Outras ações</summary>
+            <div>
+              <.choose_transition
+                :for={edge <- @alternatives}
+                edge={edge}
+                primary={false}
+                blocked={@dirty or @stale}
+              />
+            </div>
+          </details>
         </nav>
+        <.form
+          :if={@data.transitions != []}
+          hidden={!@selected}
+          phx-auto-recover="recover-transition-review"
+          for={@reason}
+          id="transition-form"
+          phx-change="reason"
+          phx-submit="transition"
+        >
+          <div :if={@selected}>
+            <h3 id="transition-review-title" tabindex="-1" phx-mounted={JS.focus()}>
+              Revisar ação · {@selected["label"]}
+            </h3>
+            <p :if={@selected["resets_work"]}>
+              A confirmação redefine os formulários ou aprovações configurados para esta etapa.
+            </p>
+            <input type="hidden" name="review_edge" value={@selected_edge} />
+            <input type="hidden" name="review_revision" value={@review_revision} />
+            <input
+              type="hidden"
+              name="detail_receipt"
+              value={
+                DetailReceipt.reference(
+                  @current_scope,
+                  @data.ticket.id,
+                  :staff,
+                  :transition,
+                  @action_key
+                )
+              }
+            />
+            <.input
+              :if={@selected["family_instruction"]}
+              required
+              id="transition-family-instruction"
+              field={@reason[:family_instruction]}
+              label="Orientação para a família"
+              placeholder="Descreva o que a família precisa corrigir."
+              type="textarea"
+              maxlength="2000"
+              phx-debounce="250"
+            />
+            <.input
+              field={@reason[:reason]}
+              label={
+                if @selected["family_instruction"],
+                  do: "Motivo interno",
+                  else:
+                    if(@selected["require_reason"],
+                      do: "Motivo obrigatório",
+                      else: "Motivo (opcional)"
+                    )
+              }
+              required={@selected["require_reason"]}
+              type="textarea"
+              maxlength="2000"
+              phx-debounce="250"
+            /><div class="transition-buttons">
+              <button
+                id={"transition-#{@selected["key"]}"}
+                name="transition"
+                value={@selected["key"]}
+                class="btn primary"
+                data-authoritative
+                disabled={@dirty or @stale}
+                data-blocked={to_string(@dirty or @stale)}
+                phx-disable-with="Registrando…"
+              >Confirmar · {@selected["label"]}</button>
+              <button
+                id="close-transition-review"
+                type="button"
+                class="btn"
+                phx-click={JS.push("close-transition") |> JS.focus(to: "#case-action-heading")}
+                data-confirm={
+                  if Enum.any?(@reason.params, fn {_, v} -> v not in [nil, ""] end),
+                    do: "Descartar o texto desta ação?"
+                }
+              >Voltar</button>
+            </div>
+          </div>
+        </.form>
       </section>
       <.link
         id="record-flow-link"
@@ -1227,7 +1445,7 @@ defmodule InstantflowWeb.RequestLive do
                 >
                   <% saved_value = section.values[field["key"]] %>
                   <% draft_value = proposed[field["key"]] %>
-                  <h4>{field["label"]}</h4>
+                  <h4>{Presentation.read_label(field)}</h4>
                   <dl>
                     <%= if same_field_value?(saved_value, draft_value) do %>
                       <dt>Valor mantido</dt>
@@ -1246,7 +1464,7 @@ defmodule InstantflowWeb.RequestLive do
                           phx-value-field={field["key"]}
                           phx-value-revision={section.revision}
                           phx-value-stage_revision={@data.ticket.stage_revision}
-                        >Usar valor salvo de {field["label"]}</button>
+                        >Usar valor salvo de {Presentation.read_label(field)}</button>
                       </dd>
                     <% end %>
                   </dl>
@@ -1337,7 +1555,7 @@ defmodule InstantflowWeb.RequestLive do
               </span>
             </.form><dl :if={section.key not in @data.editable}>
               <div :for={field <- definition["fields"]}>
-                <dt>{field["label"]}</dt><dd>
+                <dt>{Presentation.read_label(field)}</dt><dd>
                   {format_field(field, section.values[field["key"]], @data, section.key)}
                 </dd>
               </div>
@@ -1647,64 +1865,6 @@ defmodule InstantflowWeb.RequestLive do
               </.form>
             </section>
           </div>
-          <section :if={!@data.archived?} class="card">
-            <h2>Confirmar ação</h2>
-            <p :if={@dirty or @stale} id="transition-blocked-explanation">
-              <.link href="#case-action-summary">Resolva os rascunhos ou a revisão pendente</.link>
-              antes de confirmar uma ação.
-            </p><p>
-              Salve o formulário antes de avançar. Cada ação respeita as permissões e condições do fluxo.
-            </p><.form for={@reason} id="transition-form" phx-change="reason" phx-submit="transition">
-              <input
-                type="hidden"
-                name="detail_receipt"
-                value={
-                  DetailReceipt.reference(
-                    @current_scope,
-                    @data.ticket.id,
-                    :staff,
-                    :transition,
-                    @action_key
-                  )
-                }
-              />
-              <.input
-                :if={@family_correction?}
-                id="transition-family-instruction"
-                field={@reason[:family_instruction]}
-                label="Orientação para a família (obrigatória ao solicitar correção)"
-                placeholder="Descreva o que a família precisa corrigir."
-                type="textarea"
-                maxlength="2000"
-                phx-debounce="250"
-              />
-              <.input
-                field={@reason[:reason]}
-                label={
-                  if @family_correction?,
-                    do: "Motivo interno (obrigatório para correção, rejeição e cancelamento)",
-                    else: "Motivo (obrigatório para correção, rejeição e cancelamento)"
-                }
-                type="textarea"
-                maxlength="2000"
-                phx-debounce="250"
-              /><div class="transition-buttons">
-                <button
-                  :for={edge <- @data.transitions}
-                  id={"transition-#{edge["key"]}"}
-                  name="transition"
-                  value={edge["key"]}
-                  class="btn"
-                  data-authoritative
-                  disabled={@dirty or @stale}
-                  data-blocked={to_string(@dirty or @stale)}
-                  phx-disable-with="Registrando…"
-                >{edge["label"]}</button>
-              </div>
-            </.form><p :if={@data.transitions == []}>
-              Nenhuma ação disponível para seu perfil nesta etapa.
-            </p>
-          </section>
           <section class="card">
             <span class="badge sim">◇ Integrações simuladas</span><h2>Entregas</h2><div
               id="deliveries"

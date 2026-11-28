@@ -265,6 +265,27 @@ defmodule InstantflowWeb.TemplatesLiveTest do
 
     assert has_element?(editor, "#metadata_name[value='Identificação pendente']")
     assert has_element?(editor, "#publish-template[disabled]")
+
+    editor
+    |> form("#template-item-form", item: %{key: "quantity", label: "Quantidade"})
+    |> render_change()
+
+    editor |> element("#browse-items") |> render_click()
+
+    editor
+    |> form("#item-library-filter", item_filter: %{collection: "transitions"})
+    |> render_change()
+
+    assert has_element?(
+             editor,
+             "#item-library:not([hidden]) [phx-value-collection='transitions']"
+           )
+
+    refute has_element?(editor, "#template-items [phx-value-collection='fields']")
+    editor |> element("#pending-form-item a") |> render_click()
+    assert has_element?(editor, "#item-properties:not([hidden]) #item_label[value='Quantidade']")
+    assert has_element?(editor, "#pending-form-metadata")
+    assert Repo.get!(Draft, draft.id).revision == draft.revision
   end
 
   test "administrator creates a process, adds typed fields and publishes through keyboard forms",
@@ -286,6 +307,13 @@ defmodule InstantflowWeb.TemplatesLiveTest do
     refute has_element?(editor, "#participant-preview-form")
     assert has_element?(editor, "#authoring-navigation a[href='#template-review']")
     assert has_element?(editor, "#publication-errors a[href='#mapping-role-requester']")
+
+    assert has_element?(
+             editor,
+             "#authoring-navigation a[href='#authoring-people'] .editor-issue-count",
+             "3 pendências"
+           )
+
     assert has_element?(editor, "#publication-errors a[href='#mapping-department-responsible']")
     editor |> element("#publication-errors a[href='#mapping-role-requester']") |> render_click()
     assert has_element?(editor, "#mapping-role-requester")

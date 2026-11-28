@@ -12,8 +12,15 @@ defmodule InstantflowWeb.PublicationDiagnostics do
       |> String.split(".")
 
     {id, selection} = resolve(path, definition)
-    %{message: error, id: id, selection: selection}
+    %{message: error, id: id, selection: selection, panel: panel(id, selection)}
   end
+
+  defp panel(_, {:item, _, _, _}), do: "authoring-items"
+  defp panel(_, {:page, _}), do: "workspace-configuration"
+  defp panel("interface-" <> _, _), do: "workspace-configuration"
+  defp panel("metadata_" <> _, _), do: "authoring-overview"
+  defp panel("advanced_json", _), do: "advanced-template"
+  defp panel(_, _), do: "authoring-people"
 
   defp resolve(["mapeamentos", group, key], d) do
     case {group, Enum.find(d["bindings"], &(&1["key"] == key))} do
