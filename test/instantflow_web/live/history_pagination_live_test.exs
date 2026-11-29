@@ -6,6 +6,60 @@ defmodule InstantflowWeb.HistoryPaginationLiveTest do
   import Instantflow.CollaborationFixtures
   alias Instantflow.{Access, HistoryFixtures, Repo}
 
+  test "staff see each editor and the section label pinned to the case", %{conn: conn} do
+    f = collaborative_fixture()
+    Repo.update!(Ecto.Changeset.change(f.requester.user, name: "Alice Ribeiro"))
+    Repo.update!(Ecto.Changeset.change(f.reviewer.user, name: "Bruno Lima"))
+    id = create_ticket(f)
+    {:ok, author, _} = live(login(conn, f.requester), ~p"/o/horizonte/solicitacoes/#{id}")
+    {:ok, reviewer, _} = live(login(conn, f.reviewer), ~p"/o/horizonte/solicitacoes/#{id}")
+
+    author
+    |> form("#section-form-request", section: %{summary: "Material reservado"})
+    |> render_submit()
+
+    reviewer
+    |> form("#section-form-notes", section: %{summary: "Análise interna"})
+    |> render_submit()
+
+    newer = put_in(f.definition, ["sections", Elixir.Access.at(1), "label"], "Outro rótulo")
+
+    assert {:ok, _} =
+             Instantflow.WorkflowCatalog.publish(f.admin, newer, f.bindings, f.version.number)
+
+    {:ok, timeline, _} = live(login(conn, f.requester), ~p"/o/horizonte/solicitacoes/#{id}")
+
+    request =
+      Repo.get_by!(Instantflow.WorkflowRuntime.Event, ticket_id: id, operation: "save:request")
+
+    notes =
+      Repo.get_by!(Instantflow.WorkflowRuntime.Event, ticket_id: id, operation: "save:notes")
+
+    assert has_element?(
+             timeline,
+             "#events-#{request.id} strong",
+             "Formulário salvo · Solicitação"
+           )
+
+    assert has_element?(timeline, "#events-#{request.id} small", "Alice Ribeiro")
+
+    assert has_element?(
+             timeline,
+             "#events-#{notes.id} strong",
+             "Formulário salvo · Notas da equipe"
+           )
+
+    assert has_element?(timeline, "#events-#{notes.id} small", "Bruno Lima")
+    refute has_element?(timeline, "#history", "Análise interna")
+    refute has_element?(timeline, "#history", "Outro rótulo")
+
+    member = Repo.get!(Instantflow.Identity.Membership, f.reviewer.id)
+    Repo.update!(Ecto.Changeset.change(member, active: false))
+    timeline |> element("#refresh-request") |> render_click()
+    assert has_element?(timeline, "#events-#{notes.id} small", "Pessoa ##{f.reviewer.user_id}")
+    refute has_element?(timeline, "#history", "Bruno Lima")
+  end
+
   test "history and delivery paging preserves drafts and reconciles the selected page", %{
     conn: conn
   } do
@@ -83,6 +137,7 @@ defmodule InstantflowWeb.HistoryPaginationLiveTest do
     Repo.delete!(grant)
     render_hook(view, "reconcile", %{})
     refute has_element?(view, "#events-#{private.id}")
+    refute has_element?(view, "#history", "Parecer financeiro reservado")
     assert row_count(view, "#history > article") == 1
   end
 
