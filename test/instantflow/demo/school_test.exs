@@ -323,6 +323,9 @@ defmodule Instantflow.Demo.SchoolTest do
 
     {:ok, history} = WorkflowRuntime.get(teacher, id)
     assert history.ticket.workflow_version_id == old.id
+    deliveries = from m in Instantflow.Delivery.Message, where: m.ticket_id == ^id, order_by: m.id
+    original_deliveries = Repo.all(deliveries)
+    assert Enum.all?(original_deliveries, &is_nil(&1.recipient_membership_id))
 
     updated = School.install!(@password, Repo)
     primary = Enum.find(updated.versions, &(&1.workflow == "incident" and &1.primary))
@@ -337,7 +340,7 @@ defmodule Instantflow.Demo.SchoolTest do
     assert preserved.sections == history.sections
     assert preserved.events == history.events
     refute Repo.get_by(Instantflow.Participants.Relationship, ticket_id: id)
-    refute Repo.get_by(Instantflow.Delivery.Message, ticket_id: id)
+    assert Repo.all(deliveries) == original_deliveries
 
     before = snapshot()
     School.install!(@password, Repo)
