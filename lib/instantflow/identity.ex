@@ -40,6 +40,45 @@ defmodule Instantflow.Identity do
         []
       )
 
+  def department_topic(scope), do: "organization:#{scope.organization_id}:departments"
+
+  def department_options(actor), do: Enum.map(departments(actor), &{&1.name, &1.id})
+
+  def create_department(actor, attrs) do
+    result =
+      Tenant.transaction(actor, fn scope ->
+        unless scope.role == "admin", do: Repo.rollback(:forbidden)
+
+        changeset =
+          Department.changeset(%Department{organization_id: scope.organization_id}, attrs)
+
+        case Repo.insert(changeset) do
+          {:ok, department} ->
+            audit(
+              scope.organization_id,
+              scope.user_id,
+              "department_created",
+              "department:#{department.id}:created"
+            )
+
+            department
+
+          {:error, changeset} ->
+            Repo.rollback(changeset)
+        end
+      end)
+
+    if match?({:ok, _}, result),
+      do:
+        Phoenix.PubSub.broadcast(
+          Instantflow.PubSub,
+          department_topic(actor),
+          :departments_changed
+        )
+
+    result
+  end
+
   def admin?(%Membership{} = actor), do: Tenant.read(actor, &(&1.role == "admin"), false)
   def admin?(_), do: false
 

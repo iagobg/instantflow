@@ -65,6 +65,13 @@ defmodule InstantflowWeb.TemplateLive do
 
   def mount(_, _, socket) do
     if Identity.admin?(socket.assigns.current_scope) do
+      if connected?(socket),
+        do:
+          Phoenix.PubSub.subscribe(
+            Instantflow.PubSub,
+            Identity.department_topic(socket.assigns.current_scope)
+          )
+
       {:ok,
        assign(socket,
          page_title: "Editor de modelo",
@@ -90,8 +97,7 @@ defmodule InstantflowWeb.TemplateLive do
          picker: to_form(%{}, as: :picker),
          finance_account_form: to_form(%{}, as: :new_finance_account),
          budget_options: Instantflow.Finance.binding_options(socket.assigns.current_scope),
-         department_options:
-           Enum.map(Identity.departments(socket.assigns.current_scope), &{&1.name, &1.id})
+         department_options: Identity.department_options(socket.assigns.current_scope)
        )}
     else
       {:ok, denied(socket)}
@@ -1207,6 +1213,15 @@ defmodule InstantflowWeb.TemplateLive do
     )
   end
 
+  def handle_info(:departments_changed, socket) do
+    {:noreply,
+     assign(
+       socket,
+       :department_options,
+       Identity.department_options(socket.assigns.current_scope)
+     )}
+  end
+
   def handle_info(event, socket) when event in [:workspaces_changed, :permissions_changed] do
     case socket.assigns.draft do
       %{published_version_id: id} = draft when is_integer(id) ->
@@ -1565,7 +1580,7 @@ defmodule InstantflowWeb.TemplateLive do
             </section>
             <section id="panel-authoring-people" data-editor-panel="authoring-people">
               <h2 id="authoring-people" tabindex="-1">Quem desempenha cada papel</h2><p>
-                Mapear papéis não concede permissões às pessoas. Somente departamentos locais são aceitos.
+                Selecione os perfis locais para cada papel do processo. Por exemplo, o papel Revisor pode usar o perfil Colaborador. Em Equipe, você pode criar departamentos e conceder permissões.
               </p><.form
                 for={@mapping_form}
                 id="template-mappings"
