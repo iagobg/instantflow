@@ -1,10 +1,17 @@
 defmodule InstantflowWeb.TeamLive do
   use InstantflowWeb, :live_view
   alias Instantflow.{Access, Identity}
-  alias Instantflow.Identity.Invitation
+  alias Instantflow.Identity.{Department, Invitation}
 
   def mount(_params, _session, socket) do
     if Identity.admin?(socket.assigns.current_scope) do
+      if connected?(socket),
+        do:
+          Phoenix.PubSub.subscribe(
+            Instantflow.PubSub,
+            Identity.department_topic(socket.assigns.current_scope)
+          )
+
       {:ok,
        socket
        |> assign(
@@ -13,16 +20,34 @@ defmodule InstantflowWeb.TeamLive do
          expires_at: nil,
          grant_form: to_form(%{}, as: :grant),
          role_options: role_options(),
-         departments:
-           Enum.map(Identity.departments(socket.assigns.current_scope), &{&1.name, &1.id}),
+         department_form: to_form(Department.changeset(%Department{}, %{})),
          form: to_form(Invitation.changeset(%Invitation{}, %{}))
        )
-       |> stream(:staff, Identity.list_staff(socket.assigns.current_scope))}
+       |> refresh_departments()}
     else
       {:ok,
        socket
        |> put_flash(:error, "Apenas administradores podem gerenciar a equipe.")
        |> push_navigate(to: ~p"/o/#{socket.assigns.current_scope.organization.slug}")}
+    end
+  end
+
+  def handle_event("create-department", %{"department" => params}, socket) do
+    case Identity.create_department(socket.assigns.current_scope, params) do
+      {:ok, department} ->
+        {:noreply,
+         socket
+         |> assign(:department_form, to_form(Department.changeset(%Department{}, %{})))
+         |> put_flash(:info, "Departamento #{department.name} criado.")}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        {:noreply, assign(socket, :department_form, to_form(changeset))}
+
+      {:error, reason} when reason in [:forbidden, :unavailable] ->
+        {:noreply,
+         socket
+         |> put_flash(:error, "Apenas administradores podem criar departamentos.")
+         |> push_navigate(to: ~p"/o/#{socket.assigns.current_scope.organization.slug}")}
     end
   end
 
@@ -92,6 +117,16 @@ defmodule InstantflowWeb.TeamLive do
     end
   end
 
+  def handle_info(:departments_changed, socket), do: {:noreply, refresh_departments(socket)}
+
+  defp refresh_departments(socket) do
+    scope = socket.assigns.current_scope
+
+    socket
+    |> assign(:departments, Identity.department_options(scope))
+    |> stream(:staff, Identity.list_staff(scope), reset: true)
+  end
+
   defp role_options,
     do: [
       {"Professor", "teacher"},
@@ -129,6 +164,18 @@ defmodule InstantflowWeb.TeamLive do
         <header class="directory-heading">
           <h1>Equipe e convites</h1>
         </header>
+        <details id="team-departments" phx-mounted={JS.ignore_attributes("open")}>
+          <summary>Criar departamento</summary>
+          <.form for={@department_form} id="department-form" phx-submit="create-department">
+            <.input
+              field={@department_form[:name]}
+              label="Nome do departamento"
+              required
+              maxlength="120"
+            />
+            <button id="create-department" class="btn primary" phx-disable-with="Criando…">Criar departamento</button>
+          </.form>
+        </details>
         <details id="team-invitation" phx-mounted={JS.ignore_attributes("open")}>
           <summary>Convidar uma pessoa</summary>
           <p>Envio simulado. O código vale por 48 horas e pode ser usado uma única vez.</p>

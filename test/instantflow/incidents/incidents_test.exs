@@ -57,18 +57,48 @@ defmodule Instantflow.IncidentsTest do
 
     assert {:ok, _} =
              save(f.dean, id, "communication", %{
-               "recipient" => "Contato fictício",
                "message" => "Mensagem pública curada"
              })
 
     assert {:ok, _} = transition(f.dean, id, "communicate")
     assert {:error, :guard_failed} = transition(f.dean, id, "close")
-    Delivery.drain()
-    {:ok, data} = WorkflowRuntime.get(f.dean, id)
-    message = Enum.find(data.deliveries, &(&1.kind == "simulate_notification"))
-    assert message.status == "failed"
-    assert {:ok, _} = Delivery.retry(f.dean, message.id)
-    Delivery.drain()
+    family = Instantflow.BuilderFixtures.invite_external(f.admin, "family@example.test")
+
+    link =
+      Instantflow.BuilderFixtures.participant_command(id, family.id, "create", 0)
+      |> Map.put("relationship", "contact")
+
+    assert {:ok, _} = Instantflow.Participants.command(f.dean, link)
+
+    release = fn actor ->
+      {:ok, data} = WorkflowRuntime.get(actor, id)
+
+      Delivery.Curated.release(
+        actor,
+        id,
+        "resolution_notice",
+        family.id,
+        data.ticket.revision,
+        Ecto.UUID.generate()
+      )
+    end
+
+    assert {:error, :ineligible_recipient} = release.(f.dean)
+
+    assert {:ok, _} =
+             Instantflow.Participants.command(f.dean, %{
+               link
+               | "operation" => "verify",
+                 "expected_revision" => 1,
+                 "key" => Ecto.UUID.generate()
+             })
+
+    assert {:error, :forbidden} = release.(f.teacher)
+    assert {:ok, %{"message_id" => message_id}} = release.(f.dean)
+    assert {:ok, %{status: "failed"}} = Delivery.process(f.dean.organization_id, message_id)
+    assert {:error, :guard_failed} = transition(f.dean, id, "close")
+    assert {:ok, _} = Delivery.retry(f.dean, message_id)
+    assert {:ok, %{status: "succeeded"}} = Delivery.process(f.dean.organization_id, message_id)
     assert {:ok, _} = transition(f.dean, id, "close")
     assert {:error, :forbidden} = transition(f.teacher, id, "close")
   end

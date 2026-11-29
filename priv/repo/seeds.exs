@@ -26,7 +26,7 @@ ensure_example = fn actor, key, bindings ->
           limit: 1
       )
 
-  if is_nil(latest) or
+  if is_nil(latest) or Instantflow.Examples.upgradeable?(key, latest, bindings) or
        Instantflow.Tenant.read(actor, fn _ ->
          Instantflow.WorkflowCatalog.Retirement.retired?(latest.id)
        end) do
@@ -363,7 +363,12 @@ for {slug, school} <- [
       OperatorRepo.insert!(%Department{organization_id: organization.id, name: "Orientação"})
 
   ensure_example.(admin, "incident", %{
-    "roles" => %{"teacher" => ["teacher"], "dean" => ["dean"], "counselor" => ["counselor"]},
+    "roles" => %{
+      "teacher" => ["teacher"],
+      "dean" => ["dean"],
+      "counselor" => ["counselor"],
+      "recipient" => ["external", "parent"]
+    },
     "departments" => %{
       "dean_department" => finance_departments["safety_department"],
       "support_department" => support_department.id

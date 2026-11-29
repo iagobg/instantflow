@@ -2,6 +2,7 @@ defmodule Instantflow.DeliveryRehearsal do
   @moduledoc false
   import Ecto.Query
   alias Instantflow.{Finance, Identity, OperatorRepo, PrivateDocuments, Repo, WorkflowRuntime}
+  alias Instantflow.Delivery.Curated
   alias Instantflow.Identity.{Organization, User}
   alias Instantflow.WorkflowCatalog.Workflow
 
@@ -111,6 +112,9 @@ defmodule Instantflow.DeliveryRehearsal do
              "Nota sintética de recuperação",
            do: raise("private note differs")
 
+    %{rows: [%{content: [%{"value" => "Comunicação curada sintética"}]}]} =
+      Curated.inbox(fixture.family, data.ticket.workflow_id, %{"ticket_id" => data.ticket.id})
+
     accounts = Finance.accounts(fixture.finance)
     unless Enum.any?(accounts, &(&1.spent >= 6000)), do: raise("posted spend missing")
 
@@ -160,9 +164,11 @@ defmodule Instantflow.DeliveryRehearsal do
         )
 
       bindings =
-        if key == "enrollment",
-          do: put_in(version.bindings, ["roles", "guardian"], ["parent", "external"]),
-          else: version.bindings
+        case key do
+          "enrollment" -> put_in(version.bindings, ["roles", "guardian"], ["parent", "external"])
+          "incident" -> put_in(version.bindings, ["roles", "recipient"], ["parent", "external"])
+          _ -> version.bindings
+        end
 
       {:ok, _} =
         Instantflow.WorkflowCatalog.publish(
@@ -263,19 +269,29 @@ defmodule Instantflow.DeliveryRehearsal do
       "resolution" => "Resolução fictícia"
     })
 
-    save!(dean, incident, "communication", %{
-      "recipient" => "Contato fictício",
-      "message" => "Comunicação curada sintética"
-    })
-
+    family = actor!("responsavel.a@escola.example", org.id)
+    verify_family!(dean, incident, family, "contact")
+    save!(dean, incident, "communication", %{"message" => "Comunicação curada sintética"})
     transition!(dean, incident, "communicate")
+    {:ok, record} = WorkflowRuntime.get(dean, incident)
+
+    {:ok, %{"message_id" => message_id}} =
+      Curated.release(
+        dean,
+        incident,
+        "resolution_notice",
+        family.id,
+        record.ticket.revision,
+        Ecto.UUID.generate()
+      )
+
+    {:ok, %{status: "failed"}} = Instantflow.Delivery.process(org.id, message_id)
 
     {:error, :guard_failed} =
       WorkflowRuntime.command(dean, transition_command(dean, incident, "close"))
 
-    drain!(org.id)
-    retry!(dean, incident, "simulate_notification")
-    drain!(org.id)
+    {:ok, _} = Curated.retry(dean, message_id)
+    {:ok, %{status: "succeeded"}} = Instantflow.Delivery.process(org.id, message_id)
     transition!(dean, incident, "close")
     trip = create!(teacher, org.id, "field_trip")
 
@@ -312,6 +328,7 @@ defmodule Instantflow.DeliveryRehearsal do
     %{
       counselor: counselor,
       finance: finance,
+      family: family,
       object_key: file.object_key,
       bytes: bytes,
       incident_id: incident,
@@ -384,6 +401,20 @@ defmodule Instantflow.DeliveryRehearsal do
     {:ok, _} = Instantflow.Delivery.retry(actor, message.id)
   end
 
+  defp verify_family!(manager, id, member, relationship) do
+    for {operation, revision} <- [{"create", 0}, {"verify", 1}] do
+      {:ok, _} =
+        Instantflow.Participants.command(manager, %{
+          "operation" => operation,
+          "ticket_id" => id,
+          "membership_id" => member.id,
+          "relationship" => relationship,
+          "expected_revision" => revision,
+          "key" => Ecto.UUID.generate()
+        })
+    end
+  end
+
   defp enrollment_walkthrough!(org, academic, finance) do
     admissions = actor!("admin@escola.example", org.id)
     parent = actor!("responsavel.a@escola.example", org.id)
@@ -400,17 +431,7 @@ defmodule Instantflow.DeliveryRehearsal do
 
     id = result["ticket_id"]
 
-    for {operation, revision} <- [{"create", 0}, {"verify", 1}] do
-      {:ok, _} =
-        Instantflow.Participants.command(admissions, %{
-          "operation" => operation,
-          "ticket_id" => id,
-          "membership_id" => parent.id,
-          "relationship" => "family",
-          "expected_revision" => revision,
-          "key" => Ecto.UUID.generate()
-        })
-    end
+    verify_family!(admissions, id, parent, "family")
 
     {:ok, file} =
       PrivateDocuments.upload(
