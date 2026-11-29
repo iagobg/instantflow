@@ -16,6 +16,20 @@ Open **Orçamentos**. Administrators create accounts and configure profiles in *
 
 Horizonte demo: docente creates, coordenacao approves, financeiro reserves, operacoes orders/receives, and direcao reviews safety and separately holds the finance reversal permission. Addresses end in @escola.example. The administrator has allocation permission. Aurora's admin@escola.example is a local requester, financeiro@aurora.example reserves, and gestao@aurora.example carries head/operations/safety/reversal and allocation profiles in the corresponding local departments. These grants do not carry between schools.
 
+## Existing purchasing publications
+
+A completion rule requires separate integer fields for the quantity ordered and the quantity received. Administrators can use this read-only query on their authorized database to identify older versions that use the same field.
+
+```sql
+SELECT v.organization_id, v.workflow_id, v.number, edge->>'key' AS transition_key
+FROM workflow_versions AS v
+CROSS JOIN LATERAL jsonb_array_elements(v.definition->'transitions') AS edge
+WHERE edge->'finance'->>'operation' = 'complete'
+  AND edge->'finance'->>'quantity_field' = edge->'finance'->>'received_field';
+```
+
+Clone an affected publication, select distinct fields, and publish the correction for new cases. An open case keeps its original version and history. Its completion remains blocked. Have the responsible finance team review the existing reservation or posted spending before opening a replacement. Use the configured cancellation or authorized reversal when applicable to avoid charging the purchase twice.
+
 ## Purchase walkthrough
 
 1. As the teacher, open **Solicitações**, create a requisition, and save the description/specifications, justification, positive quantity, and cost in cents. A requisition represents one quantified item or homogeneous group. Use separate requests for independently received item types/units.

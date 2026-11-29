@@ -54,11 +54,8 @@ defmodule Instantflow.WorkflowCatalog.BudgetAuthoring do
 
   def validate(previous, effect, definition) do
     cond do
-      effect != previous and effect["operation"] == "complete" and
-          effect["quantity_field"] == effect["received_field"] ->
-        {:error,
-         {:invalid_definition,
-          ["Selecione campos diferentes para a quantidade solicitada e a recebida."]}}
+      effect != previous and Definition.shared_quantity_field?(effect) ->
+        {:error, {:invalid_definition, [Definition.quantity_field_error()]}}
 
       effect != previous and not Definition.valid_finance?(effect, definition) ->
         {:error,
