@@ -1,6 +1,7 @@
 defmodule InstantflowWeb.RecordNavigation do
   @moduledoc "Bounded navigation hints. Runtime owners reauthorize every restored query."
   use InstantflowWeb, :verified_routes
+  alias Instantflow.WorkflowRuntime.FilterValue
 
   def context(value) when is_map(value) do
     scalar(value, ~w(source view page_key view_page ticket_search search_page focus_ticket))
@@ -13,8 +14,8 @@ defmodule InstantflowWeb.RecordNavigation do
 
   def filters(value) when is_map(value) do
     scalar(value, ~w(query stage assigned_to version_id page columns_page version_page))
-    |> put_nested("fields", value["fields"], 20)
-    |> put_nested("column_pages", value["column_pages"], 10)
+    |> put_nested("fields", value["fields"], 10, 129, &FilterValue.for_navigation/1)
+    |> put_nested("column_pages", value["column_pages"], 10, 100, &scalar_text/1)
   end
 
   def filters(_), do: %{}
@@ -58,26 +59,26 @@ defmodule InstantflowWeb.RecordNavigation do
   defp scalar(value, keys) do
     for key <- keys,
         item = value[key],
-        is_binary(item) or is_integer(item),
-        text = to_string(item),
-        byte_size(text) <= 500,
+        text = scalar_text(item),
         into: %{},
         do: {key, text}
   end
 
-  defp put_nested(result, key, value, limit) when is_map(value) do
+  defp scalar_text(item) when is_integer(item), do: scalar_text(Integer.to_string(item))
+  defp scalar_text(item) when is_binary(item) and byte_size(item) <= 500, do: item
+  defp scalar_text(_), do: nil
+
+  defp put_nested(result, key, value, limit, key_bytes, normalize) when is_map(value) do
     values =
       value
-      |> Enum.filter(fn {k, v} ->
-        is_binary(k) and byte_size(k) <= 100 and (is_binary(v) or is_integer(v))
-      end)
+      |> Enum.filter(fn {k, _} -> is_binary(k) and byte_size(k) <= key_bytes end)
       |> Enum.sort()
       |> Enum.take(limit)
-      |> Map.new()
-      |> then(&scalar(&1, Map.keys(&1)))
+
+    values = for {k, v} <- values, selection = normalize.(v), into: %{}, do: {k, selection}
 
     if values == %{}, do: result, else: Map.put(result, key, values)
   end
 
-  defp put_nested(result, _, _, _), do: result
+  defp put_nested(result, _, _, _, _, _), do: result
 end
