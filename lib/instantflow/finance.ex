@@ -213,6 +213,9 @@ defmodule Instantflow.Finance do
         change!(hold, status: "reversed")
 
       "complete" ->
+        if Instantflow.WorkflowCatalog.Definition.shared_quantity_field?(spec),
+          do: Repo.rollback(:invalid_delivery_mapping)
+
         require_hold!(hold, account, "posted")
         quantity = values[spec["quantity_field"]]
         received = values[spec["received_field"]]

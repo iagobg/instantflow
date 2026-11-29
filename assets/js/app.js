@@ -34,6 +34,7 @@ import {OperationsPrint} from "./operations_print"
 import {WorkflowGraph} from "./workflow_graph"
 import {BoardFocus} from "./board_focus"
 import {DetailReceipt} from "./detail_receipt"
+import {CaseCreation} from "./case_creation"
 import {BoardReceipt} from "./board_actions"
 import {OrderDraft} from "./order_draft"
 
@@ -42,7 +43,7 @@ const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken},
   dom: resultsDOM,
-  hooks: {...colocatedHooks, QueueReturn, EditorNavigation, UnsavedWork, QueueSheets, BoardFocus, BoardReceipt, DetailReceipt, OrderDraft, Collaboration, WorkspaceConnection, WorkflowGraph, OperationsPrint, ProductPicker},
+  hooks: {...colocatedHooks, QueueReturn, EditorNavigation, UnsavedWork, QueueSheets, BoardFocus, BoardReceipt, DetailReceipt, CaseCreation, OrderDraft, Collaboration, WorkspaceConnection, WorkflowGraph, OperationsPrint, ProductPicker},
 })
 
 // Show progress bar on live navigation and form submits

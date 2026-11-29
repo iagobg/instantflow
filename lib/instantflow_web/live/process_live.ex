@@ -84,6 +84,7 @@ defmodule InstantflowWeb.ProcessLive do
        print_ticket: nil,
        instant_labels: %{},
        command_key: Ecto.UUID.generate(),
+       creation_form: InstantflowWeb.CaseCreation.new_form(),
        product_id: nil,
        product_revision: nil,
        product_form:
@@ -465,28 +466,30 @@ defmodule InstantflowWeb.ProcessLive do
 
   def handle_event("finance-allocate", _, socket), do: {:noreply, socket}
 
-  def handle_event("record-create", _, socket) do
-    case WorkflowRuntime.command(socket.assigns.current_scope, %{
-           "operation" => "create",
-           "workflow_id" => socket.assigns.workflow_id,
-           "key" => socket.assigns.command_key
-         }) do
-      {:ok, result} ->
-        {:noreply,
-         socket
-         |> assign(:command_key, Ecto.UUID.generate())
-         |> push_navigate(
-           to:
-             ~p"/o/#{socket.assigns.current_scope.organization.slug}/processos/#{socket.assigns.workflow_id}/registros/#{result["ticket_id"]}"
-         )}
+  def handle_event(event, params, socket) when event in ["record-create", "recover-creation"] do
+    a = socket.assigns
 
-      {:error, _} ->
+    path = fn id ->
+      ~p"/o/#{a.current_scope.organization.slug}/processos/#{a.workflow_id}/registros/#{id}"
+    end
+
+    case InstantflowWeb.CaseCreation.handle(
+           event,
+           params,
+           socket,
+           {:process, a.workflow_id},
+           path
+         ) do
+      {:error, _, socket} ->
         {:noreply,
          put_flash(
            socket,
            :error,
            "Seu acesso ou a configuração do processo não permite iniciar este registro."
          )}
+
+      result ->
+        result
     end
   end
 
@@ -1559,6 +1562,12 @@ defmodule InstantflowWeb.ProcessLive do
           </p>
         </div>
       </div>
+      <InstantflowWeb.CaseCreation.recovery
+        :if={@workflow_id && !@visit}
+        actor={@current_scope}
+        source={{:process, @workflow_id}}
+        event="record-create"
+      />
       <.process_navigation :if={!@visit} {assigns} />
       <p
         :if={!@authorized && Enum.any?(@blocks, &(&1 in Workspaces.operational_blocks()))}

@@ -92,6 +92,10 @@ defmodule InstantflowWeb.RuntimeErrors do
   def message(:explicit_reversal_required),
     do: "O pedido já foi confirmado; registre um estorno explícito."
 
+  def message(:invalid_delivery_mapping),
+    do:
+      "Esta publicação usa o mesmo campo para a quantidade solicitada e a recebida. A conclusão está bloqueada. Contate o administrador para corrigir o modelo."
+
   def message(:invalid_delivery),
     do: "Informe uma quantidade recebida entre zero e o total solicitado."
 

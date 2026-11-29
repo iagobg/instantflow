@@ -199,13 +199,16 @@ defmodule InstantflowWeb.ProcessComponents do
             compact
           />
         </div>
-        <button
+        <.form
           :if={@can_create_record}
-          id="create-process-record"
-          class="btn primary"
-          phx-click="record-create"
-          phx-disable-with="Iniciando…"
-        >Iniciar registro</button>
+          for={@creation_form}
+          id="create-process-record-form"
+          phx-submit="record-create"
+          data-case-creation
+        >
+          <input type="hidden" name="creation_key" value={@creation_form[:creation_key].value} />
+          <button id="create-process-record" class="btn primary" phx-disable-with="Iniciando…">Iniciar registro</button>
+        </.form>
       </div>
       <p :if={!@records_loading? && @record_view_options == []} id="process-record-views-empty">
         Este processo ainda não tem uma visualização de registros configurada.

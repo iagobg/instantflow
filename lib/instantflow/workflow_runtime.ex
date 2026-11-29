@@ -29,7 +29,7 @@ defmodule Instantflow.WorkflowRuntime do
       result =
         transaction.(actor, fn actor ->
           # Tenant supplies current grants and holds the user/membership locks.
-          digest = :crypto.hash(:sha256, :erlang.term_to_binary(command, [:deterministic]))
+          digest = command_digest(command)
 
           receipt =
             Repo.get_by(Receipt,
@@ -82,6 +82,40 @@ defmodule Instantflow.WorkflowRuntime do
   end
 
   def command(_, _, _), do: {:error, :invalid_command}
+
+  defp command_digest(command),
+    do: :crypto.hash(:sha256, :erlang.term_to_binary(command, [:deterministic]))
+
+  @doc "Resolve an actor's original creation command without creating a case or disclosing an unreadable ID."
+  def creation_receipt(actor, %{"operation" => "create"} = command) do
+    with :ok <- command_shape(command) do
+      Tenant.read(
+        actor,
+        fn scope ->
+          with %Receipt{} = receipt <-
+                 Repo.get_by(Receipt,
+                   organization_id: scope.organization_id,
+                   actor_id: scope.user_id,
+                   operation: "create",
+                   key: command["key"]
+                 ),
+               true <- receipt.digest == command_digest(command),
+               ticket = Repo.get!(Ticket, receipt.ticket_id),
+               version = Repo.get!(Version, ticket.workflow_version_id),
+               true <- Policy.create?(scope, version) do
+            if command_access?(scope, ticket, version) and
+                 Instantflow.WorkflowRuntime.ParticipantPages.route(scope, ticket, version) !=
+                   :denied, do: {:ok, ticket.id}, else: :handed_off
+          else
+            _ -> :unknown
+          end
+        end,
+        :unknown
+      )
+    else
+      _ -> :unknown
+    end
+  end
 
   @doc "Check an uncertain board transition without executing it again."
   def board_receipt(actor, ticket_id, key) do

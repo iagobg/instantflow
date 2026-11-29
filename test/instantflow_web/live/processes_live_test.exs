@@ -228,7 +228,7 @@ defmodule InstantflowWeb.ProcessesLiveTest do
 
     assert has_element?(view, "#process-record-views-empty")
     refute has_element?(view, "#process-record-filters")
-    view |> element("#create-process-record") |> render_click()
+    view |> form("#create-process-record-form") |> render_submit()
     {path, _flash} = assert_redirect(view)
     assert path =~ ~r"/o/horizonte/processos/#{version.workflow_id}/registros/[0-9]+"
   end

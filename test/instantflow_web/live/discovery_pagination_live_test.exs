@@ -71,7 +71,7 @@ defmodule InstantflowWeb.DiscoveryPaginationLiveTest do
       live(login(build_conn(), actor), "/o/horizonte/processos/#{target.workflow_id}")
 
     assert has_element?(process, "#create-process-record")
-    process |> element("#create-process-record") |> render_click()
+    process |> form("#create-process-record-form") |> render_submit()
     [ticket] = WorkflowRuntime.search(actor, %{"workflow_id" => target.workflow_id}).tickets
 
     assert_redirect(

@@ -279,6 +279,20 @@ end
 
 fixture =
   case System.get_env("FLOW_BOARD_SCENARIO", "performance") do
+    "creation_retry" ->
+      {:ok, draft} = Instantflow.WorkflowCatalog.Templates.clone(f.admin, f.version.id)
+
+      {:ok, pin} =
+        Instantflow.WorkflowCatalog.Templates.publish(f.admin, draft.id, draft.revision)
+
+      %{
+        scenario: "creation_retry",
+        organization: f.admin.organization.slug,
+        email: f.admin.user.email,
+        workflow: pin.workflow_id,
+        draft: draft.id
+      }
+
     "queue_return" ->
       purchase = Instantflow.FinanceFixtures.finance_fixture()
 
@@ -408,7 +422,7 @@ fixture =
       ProcessBoardRehearsal.actions(f)
 
     _ ->
-      raise "Choose performance, release_dense, release, keyboard, queue_sheets, actions, authoring, unsaved, purchase_amounts, queue_return or order for FLOW_BOARD_SCENARIO"
+      raise "Choose creation_retry, performance, release_dense, release, keyboard, queue_sheets, actions, authoring, unsaved, purchase_amounts, queue_return or order for FLOW_BOARD_SCENARIO"
   end
 
 output = System.fetch_env!("FLOW_CAPTURE_DIR")

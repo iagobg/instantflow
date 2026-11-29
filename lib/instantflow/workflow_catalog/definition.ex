@@ -291,13 +291,26 @@ defmodule Instantflow.WorkflowCatalog.Definition do
             end)))
   end
 
+  def shared_quantity_field?(%{
+        "operation" => "complete",
+        "quantity_field" => ref,
+        "received_field" => ref
+      })
+      when is_binary(ref), do: true
+
+  def shared_quantity_field?(_), do: false
+
+  def quantity_field_error,
+    do: "Selecione campos diferentes para a quantidade solicitada e a recebida."
+
   @doc false
   def valid_finance?(nil, _), do: true
 
   def valid_finance?(spec, d) do
     fields = fields(d)
 
-    spec["operation"] in ~w(reserve post release reverse complete) and
+    not shared_quantity_field?(spec) and
+      spec["operation"] in ~w(reserve post release reverse complete) and
       Capabilities.enabled?(d, "finance") and
       Enum.any?(d["bindings"], &(&1["type"] == "budget" and &1["key"] == spec["account_binding"])) and
       (spec["operation"] not in ~w(reserve post) or

@@ -219,6 +219,10 @@ defmodule Instantflow.WorkflowCatalog.Diagnostics do
       do: [],
       else: [path <> ": declare a capacidade finance."]
     ) ++
+      if(Definition.shared_quantity_field?(spec),
+        do: [path <> ".received_field: " <> Definition.quantity_field_error()],
+        else: []
+      ) ++
       binding_reference(spec["account_binding"], "budget", d, path <> ".account_binding") ++
       Enum.flat_map(~w(amount_field quantity_field received_field), fn key ->
         if Map.has_key?(spec, key),

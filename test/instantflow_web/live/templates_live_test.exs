@@ -95,7 +95,7 @@ defmodule InstantflowWeb.TemplatesLiveTest do
     refute has_element?(editor, "#pending-authoring-forms")
     assert has_element?(editor, "#authoring-save-state", "Versão publicada")
     assert has_element?(editor, "#published-reviewers")
-    editor |> element("#start-published-record") |> render_click()
+    editor |> form("#start-published-record-form") |> render_submit()
     ticket = Repo.one!(Instantflow.WorkflowRuntime.Ticket)
     assert ticket.workflow_version_id == pin.id
     assert ticket.requester_id == f.admin.user_id
