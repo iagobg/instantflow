@@ -747,6 +747,7 @@ defmodule InstantflowWeb.ParticipantLive do
       navigation={@workspace_navigation}
       unsaved={map_size(@drafts) > 0}
     >
+      <InstantflowWeb.CaseCreation.confirmation :if={@record_id && @data} flash={@flash} />
       <h1>{@page_title}</h1>
       <.link
         id="participant-processes"

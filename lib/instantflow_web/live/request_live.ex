@@ -24,6 +24,12 @@ defmodule InstantflowWeb.RequestLive do
     case Instantflow.WorkflowRuntime.ParticipantPages.route(socket.assigns.current_scope, id) do
       {:participant, workflow_id, page_key} ->
         if is_nil(params["workflow_id"]) or params["workflow_id"] == to_string(workflow_id) do
+          # Carry the original acknowledgement through the participant route as well.
+          socket =
+            if receipt = Phoenix.Flash.get(socket.assigns.flash, :case_creation),
+              do: put_flash(socket, :case_creation, receipt),
+              else: socket
+
           {:ok,
            push_navigate(socket,
              to:
@@ -1188,6 +1194,7 @@ defmodule InstantflowWeb.RequestLive do
       unsaved={@dirty}
       guard_departure
     >
+      <InstantflowWeb.CaseCreation.confirmation flash={@flash} />
       <.link
         id="record-back-process"
         navigate={

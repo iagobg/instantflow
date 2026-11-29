@@ -1134,6 +1134,39 @@ defmodule Instantflow.RuntimeRoleTest do
     assert count_receipts(id) == 3
   end
 
+  test "overlapping case creation retries resolve only the original actor and payload", c do
+    command = %{
+      "operation" => "create",
+      "key" => Ecto.UUID.generate(),
+      "workflow_id" => c.version.workflow_id,
+      "expected_version_id" => c.version.id
+    }
+
+    assert :unknown = WorkflowRuntime.creation_receipt(c.a_scope, command)
+    [first, second] = race(c, {:workflow, c.version.workflow_id}, [command, command])
+    assert {:ok, %{"ticket_id" => id}} = first
+    assert second == first
+    assert count_receipts(id) == 1
+    assert {:ok, %{events: [%{operation: "create"}]}} = WorkflowRuntime.get(c.a_scope, id)
+    assert {:ok, ^id} = WorkflowRuntime.creation_receipt(c.a_scope, command)
+    assert :unknown = WorkflowRuntime.creation_receipt(c.b_scope, command)
+    assert :unknown = WorkflowRuntime.creation_receipt(reviewer(c, "receipt"), command)
+
+    assert :unknown =
+             WorkflowRuntime.creation_receipt(
+               c.a_scope,
+               Map.delete(command, "expected_version_id")
+             )
+
+    assert {:error, :idempotency_mismatch} =
+             WorkflowRuntime.command(c.a_scope, Map.delete(command, "expected_version_id"))
+
+    assert {:ok, %{"ticket_id" => another}} =
+             WorkflowRuntime.command(c.a_scope, %{command | "key" => Ecto.UUID.generate()})
+
+    refute id == another
+  end
+
   test "overlapping duplicate delivery of the same command creates one effect and receipt", c do
     {:ok, data} = WorkflowRuntime.get(c.a_scope, c.ticket_id)
 
@@ -2214,7 +2247,7 @@ defmodule Instantflow.RuntimeRoleTest do
         :count
       )
 
-  defp race(c, id, commands) do
+  defp race(c, locked_row, commands) do
     connection =
       start_supervised!(
         Supervisor.child_spec({Postgrex, c.owner_config ++ [database: c.database]},
@@ -2223,7 +2256,15 @@ defmodule Instantflow.RuntimeRoleTest do
       )
 
     Postgrex.query!(connection, "BEGIN")
-    Postgrex.query!(connection, "SELECT id FROM tickets WHERE id=$1 FOR UPDATE", [id])
+
+    case locked_row do
+      {:workflow, id} ->
+        Postgrex.query!(connection, "SELECT id FROM workflows WHERE id=$1 FOR UPDATE", [id])
+
+      id ->
+        Postgrex.query!(connection, "SELECT id FROM tickets WHERE id=$1 FOR UPDATE", [id])
+    end
+
     supervisor = start_supervised!(Supervisor.child_spec(Task.Supervisor, id: make_ref()))
 
     tasks =

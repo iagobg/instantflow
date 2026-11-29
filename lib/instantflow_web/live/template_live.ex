@@ -2,7 +2,7 @@ defmodule InstantflowWeb.TemplateLive do
   use InstantflowWeb, :live_view
   import InstantflowWeb.WorkflowGraphComponents
   import InstantflowWeb.AuthoringPanels, only: [workspace_panel: 1, participant_preview_panel: 1]
-  alias Instantflow.{Identity, WorkflowCatalog, WorkflowCatalog.Templates, WorkflowRuntime}
+  alias Instantflow.{Identity, WorkflowCatalog, WorkflowCatalog.Templates}
 
   alias Instantflow.WorkflowCatalog.{
     ActorSelectors,
@@ -69,7 +69,7 @@ defmodule InstantflowWeb.TemplateLive do
        assign(socket,
          page_title: "Editor de modelo",
          draft: nil,
-         first_record_key: Ecto.UUID.generate(),
+         creation_form: InstantflowWeb.CaseCreation.new_form(),
          diagnostic_focus: nil,
          editor_sections: @editor_sections,
          item_open?: false,
@@ -715,38 +715,32 @@ defmodule InstantflowWeb.TemplateLive do
 
   def handle_event("publication-error", _, socket), do: {:noreply, socket}
 
-  def handle_event("start-published-record", _, socket) do
+  def handle_event(event, params, socket)
+      when event in ["start-published-record", "recover-creation"] do
     a = socket.assigns
+    source = {:publication, a.draft.workflow_id, a.draft.published_version_id}
 
-    with :record <- a.first_record,
-         {:ok, %{"ticket_id" => id}} <-
-           WorkflowRuntime.command(a.current_scope, %{
-             "operation" => "create",
-             "workflow_id" => a.draft.workflow_id,
-             "expected_version_id" => a.draft.published_version_id,
-             "key" => a.first_record_key
-           }) do
-      if match?({:ok, _}, WorkflowRuntime.get(a.current_scope, id)) do
+    path = fn id ->
+      ~p"/o/#{a.current_scope.organization.slug}/processos/#{a.draft.workflow_id}/registros/#{id}"
+    end
+
+    action =
+      if event == "start-published-record" and a.first_record != :record,
+        do: :unavailable,
+        else: event
+
+    case InstantflowWeb.CaseCreation.handle(action, params, socket, source, path) do
+      {:error, _, updated} ->
         {:noreply,
-         push_navigate(socket,
-           to:
-             ~p"/o/#{a.current_scope.organization.slug}/processos/#{a.draft.workflow_id}/registros/#{id}"
-         )}
-      else
-        {:noreply,
-         socket
-         |> assign(:first_record_key, Ecto.UUID.generate())
-         |> put_flash(:info, "Registro iniciado e encaminhado à equipe responsável.")}
-      end
-    else
-      _ ->
-        {:noreply,
-         socket
+         updated
          |> reload()
          |> put_flash(
            :error,
            "Não é possível iniciar um registro desta publicação com seu acesso atual."
          )}
+
+      result ->
+        result
     end
   end
 
@@ -1431,6 +1425,12 @@ defmodule InstantflowWeb.TemplateLive do
           if @draft.published_version_id, do: "template-review", else: "authoring-overview"
         }
       >
+        <InstantflowWeb.CaseCreation.recovery
+          :if={@draft.published_version_id}
+          actor={@current_scope}
+          source={{:publication, @draft.workflow_id, @draft.published_version_id}}
+          event="start-published-record"
+        />
         <div id="editor-navigation-controller" phx-hook="EditorNavigation" phx-update="ignore"></div>
         <span
           :if={@diagnostic_focus}
@@ -2235,14 +2235,16 @@ defmodule InstantflowWeb.TemplateLive do
               >
                 A equipe com acesso pode abrir o processo em Processos.
               </p>
-              <button
+              <.form
                 :if={@first_record == :record}
-                type="button"
-                id="start-published-record"
-                class="btn"
-                phx-click="start-published-record"
-                phx-disable-with="Iniciando…"
-              >Iniciar registro</button>
+                for={@creation_form}
+                id="start-published-record-form"
+                phx-submit="start-published-record"
+                data-case-creation
+              >
+                <input type="hidden" name="creation_key" value={@creation_form[:creation_key].value} />
+                <button id="start-published-record" class="btn" phx-disable-with="Iniciando…">Iniciar registro</button>
+              </.form>
               <.link
                 :if={match?({:service, _}, @first_record)}
                 id="start-published-service"

@@ -16,8 +16,7 @@ defmodule InstantflowWeb.RequestsLive do
     {:ok,
      assign(socket,
        page_title: "Solicitações",
-       create_key: Ecto.UUID.generate(),
-       form: to_form(%{}, as: :request)
+       creation_form: InstantflowWeb.CaseCreation.new_form()
      )}
   end
 
@@ -69,31 +68,15 @@ defmodule InstantflowWeb.RequestsLive do
   def handle_event(event, _, socket) when event in ["reconcile", "heartbeat"],
     do: {:noreply, load(socket)}
 
-  def handle_event("create", %{"request" => %{"workflow_id" => id}}, socket) do
-    case Integer.parse(id) do
-      {id, ""} ->
-        case WorkflowRuntime.command(socket.assigns.current_scope, %{
-               "operation" => "create",
-               "key" => socket.assigns.create_key,
-               "workflow_id" => id
-             }) do
-          {:ok, result} ->
-            {:noreply,
-             push_navigate(socket,
-               to:
-                 record_path(
-                   socket.assigns.current_scope,
-                   result["ticket_id"],
-                   socket.assigns.queue_context
-                 )
-             )}
+  def handle_event(event, params, socket) when event in ["create", "recover-creation"] do
+    path = &record_path(socket.assigns.current_scope, &1, socket.assigns.queue_context)
 
-          {:error, error} ->
-            {:noreply, put_flash(socket, :error, InstantflowWeb.RuntimeErrors.message(error))}
-        end
+    case InstantflowWeb.CaseCreation.handle(event, params, socket, :queue, path) do
+      {:error, reason, socket} ->
+        {:noreply, put_flash(socket, :error, InstantflowWeb.RuntimeErrors.message(reason))}
 
-      _ ->
-        {:noreply, put_flash(socket, :error, "Selecione um fluxo válido.")}
+      result ->
+        result
     end
   end
 
@@ -268,6 +251,7 @@ defmodule InstantflowWeb.RequestsLive do
             popovertarget="queue-create-panel"
           ><.icon name="hero-plus" /> Nova solicitação</button>
         </header>
+        <InstantflowWeb.CaseCreation.recovery actor={@current_scope} source={:queue} event="create" />
         <.queue_panel
           :if={@options != []}
           id="queue-create-panel"
@@ -283,9 +267,10 @@ defmodule InstantflowWeb.RequestsLive do
               aria-label="Fechar criação"
             ><.icon name="hero-x-mark" /></button>
           </header>
-          <.form for={@form} id="new-request-form" phx-submit="create">
+          <.form for={@creation_form} id="new-request-form" phx-submit="create" data-case-creation>
+            <input type="hidden" name="creation_key" value={@creation_form[:creation_key].value} />
             <.input
-              field={@form[:workflow_id]}
+              field={@creation_form[:workflow_id]}
               type="select"
               label="Fluxo de trabalho"
               options={@options}

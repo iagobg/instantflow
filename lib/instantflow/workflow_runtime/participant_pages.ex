@@ -26,33 +26,38 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
         ticket = Repo.get(Ticket, id)
         version = ticket && Repo.get!(Version, ticket.workflow_version_id)
 
-        cond do
-          is_nil(version) or Contract.pages(version.definition) == [] ->
-            :default
-
-          Instantflow.WorkflowRuntime.ParticipantPolicy.staff_workspace?(scope, version) ->
-            :default
-
-          true ->
-            case Enum.find(
-                   Contract.pages(version.definition),
-                   &Instantflow.WorkflowRuntime.ParticipantPolicy.allowed?(
-                     scope,
-                     ticket,
-                     version,
-                     &1
-                   )
-                 ) do
-              nil -> :denied
-              page -> {:participant, ticket.workflow_id, page["key"]}
-            end
-        end
+        route(scope, ticket, version)
       end,
       :denied
     )
   end
 
   def route(_, _), do: :denied
+
+  @doc false
+  def route(scope, ticket, version) do
+    cond do
+      is_nil(version) or Contract.pages(version.definition) == [] ->
+        :default
+
+      Instantflow.WorkflowRuntime.ParticipantPolicy.staff_workspace?(scope, version) ->
+        :default
+
+      true ->
+        case Enum.find(
+               Contract.pages(version.definition),
+               &Instantflow.WorkflowRuntime.ParticipantPolicy.allowed?(
+                 scope,
+                 ticket,
+                 version,
+                 &1
+               )
+             ) do
+          nil -> :denied
+          page -> {:participant, ticket.workflow_id, page["key"]}
+        end
+    end
+  end
 
   def get(actor, workflow_id, page_key, id, options \\ []) do
     Tenant.read(

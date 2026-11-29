@@ -67,8 +67,8 @@ async function interruptReply(page, commandEvent) {
       if (loss.interrupted) {
         loss.dropped++
         if (typeof frame === 'string') {
-          const [, ref, , event] = JSON.parse(frame)
-          if (ref === submittedRef && event === 'phx_reply') acknowledged()
+          const [, ref, , event, payload] = JSON.parse(frame)
+          if (ref === submittedRef && event === 'phx_reply') acknowledged(payload.response)
         }
       } else {
         socket.send(frame)
