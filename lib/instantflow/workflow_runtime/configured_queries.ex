@@ -18,11 +18,9 @@ defmodule Instantflow.WorkflowRuntime.ConfiguredQueries do
           Enum.reduce(versions, dynamic(false), fn v, acc ->
             spec = view(v, key)
 
-            if spec && ref in (spec["filters"] || []) && is_binary(input) &&
-                 byte_size(input) <= 100 do
-              value = field_value(scope, v, ref)
-              typed = cast(Definition.fields(v.definition)[ref]["type"], input)
-              match = dynamic(fragment("? = ?::jsonb", ^value, ^typed))
+            if spec && ref in (spec["filters"] || []) do
+              field = Definition.fields(v.definition)[ref]
+              match = matches_filter(field, input, field_value(scope, v, ref))
               dynamic([ticket: t], ^acc or (t.workflow_version_id == ^v.id and ^match))
             else
               acc
@@ -36,6 +34,30 @@ defmodule Instantflow.WorkflowRuntime.ConfiguredQueries do
   end
 
   def filter(query, _, _, _, _), do: query
+
+  defp matches_filter(%{"type" => type}, %{"sha256" => hash}, value)
+       when type in ~w(short_text single_choice datetime date) and is_binary(hash) and
+              byte_size(hash) == 64 do
+    case Base.decode16(hash, case: :lower) do
+      {:ok, digest} ->
+        dynamic(
+          fragment("sha256(convert_to(? #>> '{}', 'UTF8')) = ?", ^value, type(^digest, :binary))
+        )
+
+      :error ->
+        dynamic(false)
+    end
+  end
+
+  defp matches_filter(field, input, value) when is_binary(input) do
+    typed = cast(field["type"], input)
+
+    if Definition.valid_value?(field, typed),
+      do: dynamic(fragment("? = ?::jsonb", ^value, ^typed)),
+      else: dynamic(false)
+  end
+
+  defp matches_filter(_, _, _), do: dynamic(false)
 
   def order(query, scope, versions, key, authorized_ids) do
     order_by(query, ^order_terms(scope, versions, key, authorized_ids))
@@ -277,7 +299,7 @@ defmodule Instantflow.WorkflowRuntime.ConfiguredQueries do
     end
   end
 
-  defp cast(type, value) when type in ~w(integer money) do
+  defp cast(type, value) when type in ~w(integer money) and byte_size(value) <= 100 do
     case Integer.parse(value) do
       {n, ""} -> n
       _ -> value

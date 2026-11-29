@@ -1214,6 +1214,12 @@ defmodule InstantflowWeb.ProcessLive do
         socket.assigns.record_filters
       end
 
+    form_fields =
+      Map.new(result.filters, fn option ->
+        selection = get_in(filters, ["fields", option.ref])
+        {option.ref, WorkflowRuntime.FilterValue.selected(selection, option.values)}
+      end)
+
     socket
     |> assign(
       board_count_notice: count_notice(socket.assigns, board, columns),
@@ -1223,7 +1229,10 @@ defmodule InstantflowWeb.ProcessLive do
       record_filters: filters,
       record_view: selected && selected.key,
       record_form:
-        to_form(Map.put(filters, "view", selected && selected.key), as: :record_filter),
+        to_form(
+          Map.merge(filters, %{"fields" => form_fields, "view" => selected && selected.key}),
+          as: :record_filter
+        ),
       records_loading?: not ready? and "records" in socket.assigns.blocks,
       record_columns: if(board.version, do: [], else: result.columns),
       record_total: result.total,

@@ -1114,10 +1114,6 @@ defmodule InstantflowWeb.RequestLive do
   defp delivery_kind("simulate_payment"), do: "Pagamento simulado"
   defp delivery_kind("simulate_notification"), do: "Notificação simulada"
   defp delivery_kind(_), do: "Criação de acesso simulada"
-  defp operation_label("assign:" <> _), do: "Atribuição de responsável atualizada"
-  defp operation_label("create"), do: "Solicitação criada"
-  defp operation_label("save:" <> _), do: "Formulário salvo"
-  defp operation_label(operation), do: operation
 
   defp decision_evidence(data, edges) do
     amount_refs = Enum.map(edges, & &1["amount_field"])
@@ -1910,7 +1906,8 @@ defmodule InstantflowWeb.RequestLive do
       <section class="card history-card">
         <h2>Histórico</h2><div id="history" phx-update="stream">
           <article :for={{id, event} <- @streams.events} id={id}>
-            <strong>{event_label(event, @data)}</strong><small> Pessoa #{event.actor_id} · {Map.fetch!(
+            <strong>{event_label(event, @data)}</strong><small>{event.actor_name ||
+              "Pessoa ##{event.actor_id}"} · {Map.fetch!(
               @history_times,
               event.inserted_at
             )}</small><p :if={event.reason}>{event.reason}</p>
@@ -1925,10 +1922,44 @@ defmodule InstantflowWeb.RequestLive do
     """
   end
 
+  defp event_label(%{operation: "save:" <> key}, data),
+    do: section_event_label("Formulário salvo", key, data)
+
+  defp event_label(%{operation: "assign:" <> key}, data),
+    do: section_event_label("Atribuição de responsável atualizada", key, data)
+
+  defp event_label(%{operation: "document:" <> operation}, data) do
+    [action, reference] = String.split(operation, ":", parts: 2)
+    [section | _] = String.split(reference, ".", parts: 2)
+
+    label =
+      Map.get(
+        %{
+          "upload" => "Documento enviado",
+          "ready" => "Documento liberado",
+          "rejected" => "Documento rejeitado",
+          "delete" => "Documento excluído"
+        },
+        action,
+        "Documento atualizado"
+      )
+
+    section_event_label(label, section, data)
+  end
+
+  defp event_label(%{operation: "create"}, _), do: "Solicitação criada"
+
   defp event_label(event, data) do
     case Enum.find(data.version.definition["transitions"], &(&1["key"] == event.operation)) do
-      nil -> operation_label(event.operation)
+      nil -> event.operation
       edge -> edge["label"]
+    end
+  end
+
+  defp section_event_label(action, key, data) do
+    case Enum.find(data.section_definitions, &(&1["key"] == key)) do
+      nil -> action
+      section -> action <> " · " <> section["label"]
     end
   end
 end

@@ -56,6 +56,8 @@ defmodule Instantflow.ParticipantsTest do
              Participants.command(f.admin, %{verify | "expected_revision" => 2})
 
     assert {:ok, data} = WorkflowRuntime.get(f.visitor, f.id)
+    assert data.events != []
+    assert Enum.all?(data.events, &is_nil(&1.actor_name))
     assert Enum.map(data.sections, & &1.key) == ["customer_details"]
     assert Enum.map(WorkflowRuntime.search(f.visitor).tickets, & &1.id) == [f.id]
     assert {:error, :not_found} = WorkflowRuntime.get(f.unrelated, f.id)

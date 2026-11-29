@@ -60,13 +60,31 @@ defmodule Instantflow.WorkflowRuntime.History do
   def pages(scope, ticket, version, options, facts \\ :live) do
     events = authorized_query(scope, ticket, version, facts)
 
-    history = page(events, :revision, Keyword.get(options, :history_before))
+    history =
+      events
+      |> with_staff_actor_names(scope, version)
+      |> page(:revision, Keyword.get(options, :history_before))
 
     %{
       history: redact_family_corrections(history, scope, ticket, version, facts),
       deliveries:
         page(deliveries_query(events, ticket), :id, Keyword.get(options, :deliveries_before))
     }
+  end
+
+  defp with_staff_actor_names(events, scope, version) do
+    if scope.role in ["admin", "staff"] and
+         (Instantflow.WorkflowCatalog.ParticipantPages.pages(version.definition) == [] or
+            ParticipantPolicy.staff_workspace?(scope, version)) do
+      from e in events,
+        left_join: m in Instantflow.Identity.Membership,
+        on: m.organization_id == e.organization_id and m.user_id == e.actor_id and m.active,
+        left_join: u in assoc(m, :user),
+        on: u.active,
+        select_merge: %{actor_name: u.name}
+    else
+      events
+    end
   end
 
   # The audit stores the reviewer's note. The participant handoff has its own

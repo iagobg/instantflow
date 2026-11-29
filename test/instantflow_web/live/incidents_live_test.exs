@@ -122,6 +122,13 @@ defmodule InstantflowWeb.IncidentsLiveTest do
     |> render_submit()
 
     assert has_element?(view, "#private-documents", "Em quarentena")
+
+    assert has_element?(
+             view,
+             "#history article strong",
+             "Documento enviado · Acompanhamento confidencial"
+           )
+
     [doc] = Instantflow.PrivateDocuments.list(f.counselor, id)
 
     view

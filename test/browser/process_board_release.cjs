@@ -178,7 +178,20 @@ async function journey(browser, requester, errors) {
   assert.equal(await observer.locator(action).count(), 0)
   await admin.goto(org + '/equipe')
   await admin.locator(connected).waitFor()
-  await admin.locator('#grant-' + fixture.observer_grant + ' button').click()
+  const grant = admin.locator('#grant-' + fixture.observer_grant)
+  const permissions = admin.locator('#staff details').filter({has: grant})
+  assert.equal(await permissions.locator('summary small').innerText(), fixture.observer)
+  await permissions.locator('summary').click()
+  const [confirmation] = await Promise.all([
+    admin.waitForEvent('dialog').then(async dialog => {
+      const type = dialog.type()
+      await dialog.accept()
+      return type
+    }),
+    grant.getByRole('button', {name: /Remover/}).click(),
+  ])
+  assert.equal(confirmation, 'confirm')
+  await grant.waitFor({state: 'detached'})
   await observer.locator(card).waitFor({state: 'detached'})
   await observer.goto(detail)
   await observer.waitForURL(url => !url.pathname.endsWith('/' + fixture.ticket))

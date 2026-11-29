@@ -19,11 +19,11 @@ defmodule Instantflow.WorkflowRuntime.Guards do
   def pass?(%{"op" => "attachment_ready", "field" => ref}, values, _, _),
     do: values[ref] == :attachment_ready
 
-  def pass?(%{"op" => "in", "field" => ref, "value" => list}, values, _, _),
-    do: values[ref] in list
+  def pass?(%{"op" => "in", "field" => ref, "value" => list}, values, fields, _),
+    do: Enum.any?(list, &equal?(fields[ref]["type"], values[ref], &1))
 
-  def pass?(%{"op" => "eq", "field" => ref, "value" => expected}, values, _, _),
-    do: values[ref] == expected
+  def pass?(%{"op" => "eq", "field" => ref, "value" => expected}, values, fields, _),
+    do: equal?(fields[ref]["type"], values[ref], expected)
 
   def pass?(%{"op" => op, "field" => ref, "value" => expected}, values, fields, _) do
     case compare(fields[ref]["type"], values[ref], expected) do
@@ -40,12 +40,19 @@ defmodule Instantflow.WorkflowRuntime.Guards do
     do: Date.compare(Date.from_iso8601!(left), Date.from_iso8601!(right))
 
   defp compare("datetime", left, right) do
-    {:ok, left, _} = DateTime.from_iso8601(left)
-    {:ok, right, _} = DateTime.from_iso8601(right)
-    DateTime.compare(left, right)
+    with true <- is_binary(left) and is_binary(right),
+         {:ok, left, _} <- DateTime.from_iso8601(left),
+         {:ok, right, _} <- DateTime.from_iso8601(right) do
+      DateTime.compare(left, right)
+    else
+      _ -> :invalid
+    end
   end
 
   defp compare(_, left, right) when left > right, do: :gt
   defp compare(_, left, right) when left < right, do: :lt
   defp compare(_, _, _), do: :eq
+
+  defp equal?("datetime", left, right), do: compare("datetime", left, right) == :eq
+  defp equal?(_, left, right), do: left == right
 end
