@@ -110,9 +110,14 @@ defmodule InstantflowWeb.Sprint11FieldSurfaceMatrixTest do
         )
 
       displayed =
-        if is_binary(@expected),
-          do: hd(String.split(@expected, <<10>>)),
-          else: Jason.encode!(@expected)
+        case @field_type do
+          "boolean" -> "Não"
+          "money" -> "R$ 12,50"
+          "date" -> "23/10/2026"
+          "datetime" -> "23/10/2026 14:30"
+          "multiple_choice" -> "A, B"
+          _ -> @expected |> to_string() |> String.split(<<10>>) |> hd()
+        end
 
       assert has_element?(inbox, "#curated-inbox article dd", displayed)
     end

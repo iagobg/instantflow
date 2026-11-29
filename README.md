@@ -1,6 +1,6 @@
 # InstantFlow
 
-InstantFlow is a general-purpose, multi-organization workflow platform built with Phoenix LiveView and PostgreSQL, with a PT-BR interface. Organizations customize processes, forms, permissions, and live dashboards for their own operations. School workflows provide the initial demonstration of the platform's versatility. The visual identity comes from `design/visual-identity`; its example screens are visual references only.
+InstantFlow is a general-purpose, multi-organization workflow platform built with Phoenix LiveView and PostgreSQL, with a PT-BR interface. Organizations customize processes, forms, permissions, and live dashboards for their own operations. School workflows provide the initial demonstration of the platform's versatility. The visual identity comes from `design/visual-identity`; its example screens are visual references only. Repository documentation is in English. Walkthroughs quote the Brazilian Portuguese labels, messages and sample values that readers see in the app.
 
 ## Current delivery
 
@@ -22,7 +22,7 @@ Sprint 05 adds shared-budget reservations, audited purchasing and reversals, par
 
 Sprint 04 adds invitation-only guardian access, a separate parent enrollment projection, quarantined private documents, school-local verification, department handoffs and simulated payment/provisioning retry. Sprint 11 replaces its invitation writer and screen with generic external invitations, explicit participants and generated family pages. See [enrollment and private documents](docs/enrollment.md) for the historical walkthrough and current replacement links.
 
-Sprint 03 delivers the workflow editor, revision-safe drafts, immutable publication, configured request tables/boards, JSON format 1.0 import/export, and a PT-BR authoring guide. Open **Modelos de fluxo** as a local administrator. See [editor and interchange](docs/template-editor.md) and the [authoring guide](design/workflow_authoring_guide.pt-BR.md).
+Sprint 03 delivers the workflow editor, revision-safe drafts, immutable publication, configured request tables/boards, JSON format 1.0 import/export, and a workflow authoring guide. Open **Modelos de fluxo** as a local administrator. See [editor and interchange](docs/template-editor.md) and the [authoring guide](design/workflow_authoring_guide.md).
 
 Sprint 02 adds department-specific local profiles, restricted projections, authorized request tables/counts, independent section drafts, conflict comparison/reapply, advisory editing presence, and safe reconnect/revocation behavior. See [collaboration and permissions](docs/collaboration.md).
 

@@ -122,6 +122,618 @@ defmodule Instantflow.RuntimeRoleTest do
     })
   end
 
+  test "catalog generations follow committed publications and are read-only and tenant scoped",
+       c do
+    generation = fn scope ->
+      Tenant.read_context(scope, &Tenant.context_scope!(&1).organization.catalog_generation)
+    end
+
+    assert generation.(c.a_scope) == 1
+    assert generation.(c.b_scope) == 0
+    assert Repo.query!("SELECT * FROM workflow_catalog_generations").rows == []
+
+    assert {:error, %Postgrex.Error{postgres: %{code: :insufficient_privilege}}} =
+             Repo.query("UPDATE workflow_catalog_generations SET generation = 0")
+
+    # Use a separate reader: the existing user FOR UPDATE intentionally conflicts
+    # with the publisher foreign key's key-share lock, independently of navigation.
+    reader_user =
+      OperatorRepo.insert!(
+        User.changeset(%User{email: "catalog-reader-#{c.a.id}@example.test"}, %{
+          name: "Catalog reader",
+          password: "fictional-password-123"
+        })
+      )
+
+    OperatorRepo.insert!(%Membership{
+      organization_id: c.a.id,
+      user_id: reader_user.id,
+      department_id: c.a_scope.department_id,
+      role: "staff"
+    })
+
+    reader = Identity.scope(reader_user.id, c.a.id)
+
+    connection =
+      start_supervised!(
+        Supervisor.child_spec({Postgrex, c.owner_config ++ [database: c.database]},
+          id: :catalog_writer
+        )
+      )
+
+    insert = """
+    INSERT INTO workflow_versions
+      (organization_id,workflow_id,number,definition,bindings,published_by_id,inserted_at,updated_at)
+    SELECT organization_id,workflow_id,$2,definition,bindings,published_by_id,now(),now()
+    FROM workflow_versions WHERE id=$1
+    """
+
+    Postgrex.query!(connection, "BEGIN")
+    Postgrex.query!(connection, insert, [c.version.id, 2])
+    assert generation.(reader) == 1
+    Postgrex.query!(connection, "COMMIT")
+    assert generation.(c.a_scope) == 2
+
+    Postgrex.query!(connection, "BEGIN")
+    Postgrex.query!(connection, insert, [c.version.id, 3])
+    Postgrex.query!(connection, "ROLLBACK")
+    assert generation.(c.a_scope) == 2
+    assert generation.(c.b_scope) == 0
+
+    assert {:ok, []} =
+             Tenant.raw(c.b.id, fn ->
+               Repo.query!("SELECT * FROM workflow_catalog_generations").rows
+             end)
+
+    assert [[true, ["search_path=pg_catalog"], false]] =
+             Repo.query!("""
+             SELECT prosecdef, proconfig,
+               EXISTS(SELECT FROM aclexplode(proacl) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE')
+             FROM pg_proc WHERE oid='public.advance_workflow_catalog_generation()'::regprocedure
+             """).rows
+  end
+
+  test "read contexts expire after rollback and preserve tenant isolation on connection reuse",
+       c do
+    owner = self()
+
+    assert :denied ==
+             Tenant.read_context(
+               c.a_scope,
+               fn context ->
+                 send(owner, {:context, context})
+                 assert Tenant.context_scope!(context).organization_id == c.a.id
+                 assert Repo.get(Instantflow.WorkflowRuntime.Ticket, c.ticket_id)
+
+                 Tenant.read_context(c.b_scope, fn _ -> flunk("cross-tenant context accepted") end)
+               end,
+               :denied
+             )
+
+    assert_receive {:context, expired}
+
+    Tenant.read_context(c.b_scope, fn context ->
+      assert_raise ArgumentError, fn -> Tenant.context_scope!(expired) end
+      assert Tenant.context_scope!(context).organization_id == c.b.id
+      refute Repo.get(Instantflow.WorkflowRuntime.Ticket, c.ticket_id)
+    end)
+
+    assert Repo.query!(
+             "SELECT NULLIF(current_setting('instantflow.organization_id', true), ''), current_user"
+           ).rows ==
+             [[nil, "instantflow_runtime"]]
+
+    assert {:ok, _} = WorkflowRuntime.get(c.a_scope, c.ticket_id)
+  end
+
+  @tag :read_lock
+  test "two reads by the same membership overlap on independent connections", c do
+    overlapping_reads(c, [c.a_scope, c.a_scope], &Tenant.context_scope!(&1).id)
+  end
+
+  @tag :read_lock
+  test "one identity can read two organizations concurrently", c do
+    overlapping_reads(c, [c.a_scope, c.b_scope], &Tenant.context_scope!(&1).organization_id)
+  end
+
+  @tag :read_lock
+  test "different authorized readers share a consistent record snapshot", c do
+    {id, _} = collaborative_ticket(c)
+    peer = reviewer(c, "concurrent-read")
+
+    results =
+      overlapping_reads(c, [c.a_scope, peer], fn context ->
+        {ticket, _version} = Instantflow.WorkflowRuntime.RecordRead.fetch!(context, id)
+        {ticket.id, ticket.revision}
+      end)
+
+    assert results == [{id, 1}, {id, 1}]
+  end
+
+  @tag :read_lock
+  test "metadata-only document pages overlap for different authorized actors", c do
+    {id, _} = collaborative_ticket(c)
+    peer = reviewer(c, "document-read")
+
+    results =
+      overlapping_reads(c, [c.a_scope, peer], fn context ->
+        Instantflow.PrivateDocuments.list_page(Tenant.context_scope!(context), id)
+      end)
+
+    assert results == [%{rows: [], next_cursor: nil}, %{rows: [], next_cursor: nil}]
+  end
+
+  @tag :read_lock
+  test "a record snapshot blocks a concurrent writer until the read finishes", c do
+    {id, data} = collaborative_ticket(c)
+    peer = reviewer(c, "snapshot-write")
+
+    {reader, tag} =
+      held_read(c, c.a_scope, fn context ->
+        {ticket, _} = Instantflow.WorkflowRuntime.RecordRead.fetch!(context, id)
+        ticket.revision
+      end)
+
+    assert_receive {:read_held, ^tag, _}, 5000
+    supervisor = start_supervised!(Task.Supervisor)
+
+    writer =
+      Task.Supervisor.async_nolink(supervisor, fn ->
+        Repo.put_dynamic_repo(c.runtime)
+
+        WorkflowRuntime.command(
+          peer,
+          Instantflow.CollaborationFixtures.section_command(data, "request", %{
+            "summary" => "After the snapshot"
+          })
+        )
+      end)
+
+    observer =
+      start_supervised!(
+        Supervisor.child_spec({Postgrex, c.owner_config ++ [database: c.database]},
+          id: :snapshot_write_observer
+        )
+      )
+
+    try do
+      assert wait_for_waiters(observer, c.database, 1, 1000)
+    after
+      send(reader.pid, :release_read)
+    end
+
+    assert Task.await(reader) == 1
+    assert {:ok, _} = Task.await(writer)
+    assert {:ok, final} = WorkflowRuntime.get(c.a_scope, id)
+    assert final.ticket.revision == 2
+
+    assert Enum.find(final.sections, &(&1.key == "request")).values["summary"] ==
+             "After the snapshot"
+  end
+
+  @tag :read_lock
+  test "a composed read inside a write transaction retains write locks for later mutation", c do
+    {id, data} = collaborative_ticket(c)
+    writer_scope = reviewer(c, "nested-writer")
+    reader_scope = reviewer(c, "nested-reader")
+    parent = self()
+    supervisor = start_supervised!(Task.Supervisor)
+
+    writer =
+      Task.Supervisor.async_nolink(supervisor, fn ->
+        Repo.put_dynamic_repo(c.runtime)
+
+        Tenant.transaction(c.a_scope, fn _ ->
+          assert {:ok, _} = Instantflow.WorkflowRuntime.RecordProjection.load(writer_scope, id)
+          send(parent, :nested_write_read_held)
+
+          receive do
+            :continue_write ->
+              WorkflowRuntime.command(
+                writer_scope,
+                Instantflow.CollaborationFixtures.section_command(data, "request", %{
+                  "summary" => "Read then written in one transaction"
+                })
+              )
+          after
+            15_000 -> Repo.rollback(:barrier_timeout)
+          end
+        end)
+      end)
+
+    assert_receive :nested_write_read_held, 5000
+
+    reader =
+      Task.Supervisor.async_nolink(supervisor, fn ->
+        Repo.put_dynamic_repo(c.runtime)
+        Instantflow.WorkflowRuntime.RecordProjection.load(reader_scope, id)
+      end)
+
+    observer =
+      start_supervised!(
+        Supervisor.child_spec({Postgrex, c.owner_config ++ [database: c.database]},
+          id: :nested_read_observer
+        )
+      )
+
+    try do
+      assert wait_for_waiters(observer, c.database, 1, 1000)
+    after
+      send(writer.pid, :continue_write)
+    end
+
+    assert {:ok, {:ok, _}} = Task.await(writer)
+    assert {:ok, projection} = Task.await(reader)
+    assert projection.data.ticket.revision == 2
+
+    assert Enum.find(projection.data.sections, &(&1.key == "request")).values["summary"] ==
+             "Read then written in one transaction"
+  end
+
+  @tag :read_lock
+  test "a non-key user deactivation waits for a read and fences the next read", c do
+    {reader, tag} = held_read(c, c.a_scope, &Tenant.context_scope!(&1).user.active)
+    assert_receive {:read_held, ^tag, _}, 5000
+
+    connection =
+      start_supervised!(
+        Supervisor.child_spec({Postgrex, c.owner_config ++ [database: c.database]},
+          id: :deactivation_writer
+        )
+      )
+
+    observer =
+      start_supervised!(
+        Supervisor.child_spec({Postgrex, c.owner_config ++ [database: c.database]},
+          id: :deactivation_observer
+        )
+      )
+
+    [[backend]] = Postgrex.query!(connection, "SELECT pg_backend_pid()").rows
+    supervisor = start_supervised!(Task.Supervisor)
+
+    writer =
+      Task.Supervisor.async_nolink(supervisor, fn ->
+        Postgrex.query!(connection, "UPDATE users SET active=false WHERE id=$1", [
+          c.a_scope.user_id
+        ])
+      end)
+
+    try do
+      assert wait_for_blocked_backend(observer, backend, 1000)
+    after
+      send(reader.pid, :release_read)
+    end
+
+    assert Task.await(reader) == true
+    assert Task.await(writer).num_rows == 1
+
+    assert Tenant.read(c.a_scope, fn _ -> flunk("inactive user authorized") end, :denied) ==
+             :denied
+
+    assert Tenant.read(c.b_scope, fn _ -> flunk("inactive user authorized") end, :denied) ==
+             :denied
+  end
+
+  defp overlapping_reads(c, scopes, read) do
+    readers = Enum.map(scopes, &held_read(c, &1, read))
+
+    try do
+      backends =
+        Enum.map(readers, fn {_task, tag} ->
+          assert_receive {:read_held, ^tag, backend}, 5000
+          backend
+        end)
+
+      assert length(Enum.uniq(backends)) == length(scopes)
+    after
+      Enum.each(readers, fn {task, _} -> send(task.pid, :release_read) end)
+    end
+
+    Enum.map(readers, fn {task, _} -> Task.await(task) end)
+  end
+
+  defp held_read(c, scope, read) do
+    parent = self()
+    tag = make_ref()
+    supervisor = start_supervised!(Supervisor.child_spec(Task.Supervisor, id: make_ref()))
+
+    task =
+      Task.Supervisor.async_nolink(supervisor, fn ->
+        Repo.put_dynamic_repo(c.runtime)
+
+        Tenant.read_context(scope, fn context ->
+          value = read.(context)
+          [[backend]] = Repo.query!("SELECT pg_backend_pid()").rows
+          send(parent, {:read_held, tag, backend})
+
+          receive do
+            :release_read -> value
+          after
+            15_000 -> Repo.rollback(:barrier_timeout)
+          end
+        end)
+      end)
+
+    {task, tag}
+  end
+
+  defp wait_for_blocked_backend(_, _, 0), do: false
+
+  defp wait_for_blocked_backend(connection, backend, remaining) do
+    [[blocked]] =
+      Postgrex.query!(connection, "SELECT cardinality(pg_blocking_pids($1)) > 0", [backend]).rows
+
+    blocked or wait_for_blocked_backend(connection, backend, remaining - 1)
+  end
+
+  test "due-work control functions expose only bounded organization IDs to the runtime role", c do
+    assert Repo.query!("SELECT current_user").rows == [["instantflow_runtime"]]
+
+    assert Repo.query!("SELECT id FROM public.delivery_organizations($1, 1)", [c.a.id - 1]).rows ==
+             [[c.a.id]]
+
+    assert Repo.all(Instantflow.Delivery.Message) == []
+
+    for function <- ["delivery_organizations", "maintenance_organizations"] do
+      assert [[true, ["search_path=pg_catalog"], "TABLE(id bigint)", false]] =
+               Repo.query!(
+                 """
+                 SELECT prosecdef, proconfig, pg_get_function_result(p.oid),
+                   EXISTS(SELECT FROM aclexplode(p.proacl) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE')
+                 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                 WHERE n.nspname='public' AND p.proname=$1
+                 """,
+                 [function]
+               ).rows
+    end
+
+    OperatorRepo.update!(Ecto.Changeset.change(c.a, status: "suspended"))
+
+    ids =
+      Repo.query!("SELECT id FROM public.delivery_organizations(0, 100)").rows |> List.flatten()
+
+    refute c.a.id in ids
+    refute c.b.id in ids
+
+    assert OperatorRepo.get_by!(Instantflow.Delivery.Message, ticket_id: c.ticket_id).status ==
+             "pending"
+  end
+
+  test "two independent dispatchers commit each batch attempt and notify recipients once", c do
+    {:ok, second} =
+      WorkflowRuntime.command(c.a_scope, %{
+        "operation" => "create",
+        "key" => "second-dispatch-record",
+        "workflow_id" => c.version.workflow_id
+      })
+
+    ids = [c.ticket_id, second["ticket_id"]]
+    Phoenix.PubSub.subscribe(Instantflow.PubSub, WorkflowRuntime.list_topic(c.a_scope))
+
+    connection =
+      start_supervised!(
+        Supervisor.child_spec(
+          {Postgrex, c.owner_config ++ [database: c.database]},
+          id: :delivery_gate
+        )
+      )
+
+    Postgrex.query!(connection, "BEGIN")
+    Postgrex.query!(connection, "SELECT id FROM tickets WHERE id=$1 FOR UPDATE", [c.ticket_id])
+    supervisor = start_supervised!(Task.Supervisor)
+    Application.put_env(:instantflow, :delivery_organizations_per_pass, 1)
+    on_exit(fn -> Application.delete_env(:instantflow, :delivery_organizations_per_pass) end)
+
+    tasks =
+      for _ <- 1..2 do
+        Task.Supervisor.async_nolink(supervisor, fn ->
+          Repo.put_dynamic_repo(c.runtime)
+          Delivery.drain_page(c.a.id - 1)
+        end)
+      end
+
+    assert wait_for_waiters(connection, c.database, 2, 1000)
+    Postgrex.query!(connection, "COMMIT")
+    results = Enum.map(tasks, &Task.await/1)
+    assert Enum.sort(for %{results: [{_, {:ok, count}}]} <- results, do: count) == [0, 2]
+    assert_receive :requests_changed
+    refute_receive :requests_changed
+
+    for id <- ids do
+      message = OperatorRepo.get_by!(Instantflow.Delivery.Message, ticket_id: id)
+      assert message.attempts == 1
+      assert OperatorRepo.get!(Instantflow.WorkflowRuntime.Ticket, id).refreshed_revision == 1
+
+      assert OperatorRepo.aggregate(
+               from(a in Instantflow.Delivery.Attempt, where: a.outbox_message_id == ^message.id),
+               :count
+             ) == 1
+    end
+  end
+
+  test "batch invalidation cannot publish another tenant's record", c do
+    Phoenix.PubSub.subscribe(Instantflow.PubSub, WorkflowRuntime.list_topic(c.a_scope))
+    Phoenix.PubSub.subscribe(Instantflow.PubSub, WorkflowRuntime.list_topic(c.b_scope))
+
+    assert {:ok, _} =
+             Tenant.raw(c.b.id, fn ->
+               Tenant.authorization_gate!(c.b.id)
+               WorkflowRuntime.invalidate_lists(c.b.id, [c.ticket_id])
+             end)
+
+    refute_receive :requests_changed
+
+    assert {:ok, _} =
+             Tenant.raw(c.a.id, fn ->
+               Tenant.authorization_gate!(c.a.id)
+               WorkflowRuntime.invalidate_lists(c.a.id, [c.ticket_id])
+             end)
+
+    assert_receive :requests_changed
+    refute_receive :requests_changed
+  end
+
+  test "direct delivery and a batch racing on one refresh commit one attempt", c do
+    connection =
+      start_supervised!(
+        Supervisor.child_spec(
+          {Postgrex, c.owner_config ++ [database: c.database]},
+          id: :direct_delivery_gate
+        )
+      )
+
+    org = c.a.id
+    id = c.ticket_id
+    message = OperatorRepo.get_by!(Instantflow.Delivery.Message, ticket_id: id)
+    Phoenix.PubSub.subscribe(Instantflow.PubSub, Delivery.topic(org, id))
+    Postgrex.query!(connection, "BEGIN")
+    Postgrex.query!(connection, "SELECT id FROM tickets WHERE id=$1 FOR UPDATE", [id])
+    supervisor = start_supervised!(Task.Supervisor)
+    Application.put_env(:instantflow, :delivery_organizations_per_pass, 1)
+    on_exit(fn -> Application.delete_env(:instantflow, :delivery_organizations_per_pass) end)
+
+    tasks =
+      for operation <- [
+            fn -> Delivery.process(org, message.id) end,
+            fn -> Delivery.drain_page(org - 1) end
+          ] do
+        Task.Supervisor.async_nolink(supervisor, fn ->
+          Repo.put_dynamic_repo(c.runtime)
+          operation.()
+        end)
+      end
+
+    assert wait_for_waiters(connection, c.database, 2, 1000)
+    Postgrex.query!(connection, "COMMIT")
+
+    processed =
+      Enum.map(tasks, fn task ->
+        case Task.await(task) do
+          {:ok, :already_processed} -> 0
+          {:ok, %Instantflow.Delivery.Message{status: "succeeded"}} -> 1
+          %{results: [{^org, {:ok, count}}]} -> count
+        end
+      end)
+
+    assert Enum.sum(processed) == 1
+    assert_receive {:ticket_changed, ^org, ^id}
+    refute_receive {:ticket_changed, ^org, ^id}
+    assert OperatorRepo.get!(Instantflow.Delivery.Message, message.id).attempts == 1
+
+    assert OperatorRepo.aggregate(
+             from(a in Instantflow.Delivery.Attempt,
+               where: a.outbox_message_id == ^message.id
+             ),
+             :count
+           ) == 1
+
+    assert OperatorRepo.get!(Instantflow.WorkflowRuntime.Ticket, id).refreshed_revision == 1
+  end
+
+  @tag capture_log: true
+  test "one failed tenant rolls back without blocking the next tenant's delivery", c do
+    workflow =
+      OperatorRepo.insert!(%Instantflow.WorkflowCatalog.Workflow{
+        organization_id: c.b.id,
+        key: "other",
+        name: "Other"
+      })
+
+    OperatorRepo.insert!(%Instantflow.WorkflowCatalog.Version{
+      organization_id: c.b.id,
+      workflow_id: workflow.id,
+      number: 1,
+      definition: c.version.definition,
+      bindings:
+        put_in(c.version.bindings, ["departments", "review_department"], c.b_scope.department_id),
+      published_by_id: c.a_scope.user_id
+    })
+
+    {:ok, result} =
+      WorkflowRuntime.command(c.b_scope, %{
+        "operation" => "create",
+        "key" => "other",
+        "workflow_id" => workflow.id
+      })
+
+    connection =
+      start_supervised!(
+        Supervisor.child_spec({Postgrex, c.owner_config ++ [database: c.database]},
+          id: :delivery_failure
+        )
+      )
+
+    Postgrex.query!(connection, """
+    CREATE FUNCTION pg_temp.reject_one_delivery() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN IF NEW.organization_id = #{c.a.id} THEN RAISE EXCEPTION 'synthetic failure'; END IF; RETURN NEW; END; $$
+    """)
+
+    Postgrex.query!(
+      connection,
+      "CREATE TRIGGER reject_one_delivery BEFORE UPDATE ON outbox_messages FOR EACH ROW EXECUTE FUNCTION pg_temp.reject_one_delivery()"
+    )
+
+    try do
+      page = Delivery.drain_page(c.a.id - 1)
+      assert {c.a.id, {:error, :dispatch_failed}} in page.results
+      assert {c.b.id, {:ok, 1}} in page.results
+
+      assert OperatorRepo.get_by!(Instantflow.Delivery.Message, ticket_id: c.ticket_id).status ==
+               "pending"
+
+      assert OperatorRepo.get_by!(Instantflow.Delivery.Message, ticket_id: result["ticket_id"]).status ==
+               "succeeded"
+    after
+      Postgrex.query!(connection, "DROP TRIGGER reject_one_delivery ON outbox_messages")
+    end
+
+    assert {c.a.id, {:ok, 1}} in Delivery.drain_page(c.a.id - 1).results
+  end
+
+  test "retention skips a locked file and later resumes it on an independent connection", c do
+    records =
+      for n <- 1..2 do
+        OperatorRepo.insert!(%Instantflow.Enrollment.Document{
+          organization_id: c.a.id,
+          ticket_id: c.ticket_id,
+          section_key: "request",
+          field_key: "proof",
+          object_key: Ecto.UUID.generate(),
+          filename: "synthetic-#{n}.pdf",
+          media_type: "application/pdf",
+          content: "synthetic",
+          size: 9,
+          sha256: :crypto.hash(:sha256, "synthetic"),
+          status: "quarantined",
+          uploaded_by_id: c.a_scope.user_id,
+          expires_at: DateTime.add(DateTime.utc_now(:second), -60)
+        })
+      end
+
+    connection =
+      start_supervised!(
+        Supervisor.child_spec({Postgrex, c.owner_config ++ [database: c.database]},
+          id: :retention_gate
+        )
+      )
+
+    Postgrex.query!(connection, "BEGIN")
+
+    Postgrex.query!(connection, "SELECT id FROM private_documents WHERE id=$1 FOR UPDATE", [
+      hd(records).id
+    ])
+
+    assert {:ok, {1, nil}} = Instantflow.PrivateDocuments.purge_expired(c.a.id, 1)
+    Postgrex.query!(connection, "COMMIT")
+    assert {:ok, {1, nil}} = Instantflow.PrivateDocuments.purge_expired(c.a.id, 1)
+
+    assert Enum.all?(
+             records,
+             &(OperatorRepo.get!(Instantflow.Enrollment.Document, &1.id).content == <<>>)
+           )
+  end
+
   test "a real non-owner login denies absent/wrong RLS context and cross-tenant raw SQL", c do
     connection =
       start_supervised!(
@@ -722,6 +1334,62 @@ defmodule Instantflow.RuntimeRoleTest do
              from(e in Instantflow.WorkflowRuntime.Event, where: e.ticket_id == ^id),
              :count
            ) == 1
+  end
+
+  test "queued composite projection observes a committed grant revocation", c do
+    alias Instantflow.WorkflowRuntime.RecordProjection
+    {id, _} = collaborative_ticket(c)
+
+    {:ok, {_, grant}} =
+      Instantflow.Access.grant(c.a_scope, c.a_scope.id, c.a_scope.department_id, "finance")
+
+    {:ok, before} = RecordProjection.load(c.a_scope, id)
+    assert "finance" in before.data.editable
+
+    parent = self()
+    supervisor = start_supervised!(Task.Supervisor)
+
+    revoker =
+      Task.Supervisor.async_nolink(supervisor, fn ->
+        Repo.put_dynamic_repo(c.runtime)
+
+        Repo.transaction(fn ->
+          result = Instantflow.Access.revoke(c.a_scope, grant.id)
+          send(parent, :projection_revocation_holds_gate)
+
+          receive do
+            :commit -> result
+          after
+            5000 -> Repo.rollback(:barrier_timeout)
+          end
+        end)
+      end)
+
+    assert_receive :projection_revocation_holds_gate, 5000
+
+    reader =
+      Task.Supervisor.async_nolink(supervisor, fn ->
+        Repo.put_dynamic_repo(c.runtime)
+        RecordProjection.load(c.a_scope, id)
+      end)
+
+    connection =
+      start_supervised!(
+        Supervisor.child_spec(
+          {Postgrex, c.owner_config ++ [database: c.database]},
+          id: :projection_gate_observer
+        )
+      )
+
+    assert wait_for_waiters(connection, c.database, 1, 1000)
+    send(revoker.pid, :commit)
+    assert {:ok, {:ok, _}} = Task.await(revoker)
+    assert {:ok, projection} = Task.await(reader)
+    refute "finance" in projection.data.editable
+    refute Enum.any?(projection.data.sections, &(&1.key == "finance"))
+
+    assert Repo.query!("SELECT NULLIF(current_setting('instantflow.organization_id', true), '')").rows ==
+             [[nil]]
   end
 
   test "overlapping draft saves and publication use real non-owner connections and compare revisions",

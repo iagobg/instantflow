@@ -2,15 +2,15 @@ defmodule Instantflow.WorkflowCatalog.Flows do
   @moduledoc "Read-only published diagrams using workspace and pinned record authorization."
   alias Instantflow.{Tenant, WorkflowRuntime}
   alias Instantflow.WorkflowCatalog.{Retirement, Workspaces}
-  alias Instantflow.WorkflowRuntime.ParticipantPages
+  alias Instantflow.WorkflowRuntime.{BoardVersions, ParticipantPages}
 
   def get(actor, workflow_id), do: get(actor, workflow_id, nil)
 
-  def get(actor, workflow_id, ticket_id) when is_integer(workflow_id) and workflow_id > 0 do
+  def get(actor, workflow_id, target) when is_integer(workflow_id) and workflow_id > 0 do
     Tenant.read(
       actor,
       fn fresh ->
-        case source(fresh, workflow_id, ticket_id) do
+        case source(fresh, workflow_id, target) do
           {:ok, version, ticket} ->
             {:ok, project(fresh, version, ticket)}
 
@@ -26,6 +26,14 @@ defmodule Instantflow.WorkflowCatalog.Flows do
 
   defp source(actor, workflow_id, nil) do
     case Workspaces.get(actor, workflow_id) do
+      nil -> {:error, :not_found}
+      version -> {:ok, version, nil}
+    end
+  end
+
+  defp source(actor, workflow_id, {:board, key, pin})
+       when is_binary(key) and byte_size(key) in 1..72 and is_integer(pin) and pin > 0 do
+    case BoardVersions.get(actor, workflow_id, key, pin) do
       nil -> {:error, :not_found}
       version -> {:ok, version, nil}
     end

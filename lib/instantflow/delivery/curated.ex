@@ -7,13 +7,13 @@ defmodule Instantflow.Delivery.Curated do
   alias Instantflow.WorkflowCatalog.{Communications, Definition, Version}
   alias Instantflow.WorkflowRuntime.{Policy, Receipt, Section, Ticket}
 
-  def authorized?(scope, ticket, version, spec) do
-    spec && Enum.any?(spec["release_actors"], &Policy.actor?(scope, ticket, version, &1)) &&
+  def authorized?(scope, ticket, version, spec, facts \\ :live) do
+    spec && Enum.any?(spec["release_actors"], &Policy.actor?(scope, ticket, version, &1, facts)) &&
       Enum.all?(spec["fields"], fn ref ->
         section =
           Enum.find(version.definition["sections"], &(&1["key"] == hd(String.split(ref, "."))))
 
-        section && Policy.section?(scope, ticket, version, section, :read)
+        section && Policy.section?(scope, ticket, version, section, :read, facts)
       end)
   end
 
@@ -221,11 +221,11 @@ defmodule Instantflow.Delivery.Curated do
     end)
   end
 
-  def controls(scope, ticket, version, search \\ "") do
+  def controls(scope, ticket, version, search \\ "", facts \\ :live) do
     search = if is_binary(search), do: String.slice(search, 0, 100), else: ""
 
     for spec <- Communications.specs(version.definition),
-        authorized?(scope, ticket, version, spec) do
+        authorized?(scope, ticket, version, spec, facts) do
       recipients =
         Repo.all(
           from [r, m, u] in recipient_query(version, spec["recipient_relationship"]),
@@ -275,6 +275,20 @@ defmodule Instantflow.Delivery.Curated do
     )
   end
 
+  @doc false
+  def controls_in_context(context, id, search) do
+    scope = Tenant.context_scope!(context)
+    {ticket, version} = Instantflow.WorkflowRuntime.RecordRead.fetch!(context, id)
+
+    controls(
+      scope,
+      ticket,
+      version,
+      search,
+      Instantflow.WorkflowRuntime.RecordRead.facts!(context, id)
+    )
+  end
+
   def successes(ticket, version) do
     if Communications.specs(version.definition) == [] do
       []
@@ -319,19 +333,64 @@ defmodule Instantflow.Delivery.Curated do
 
         rows =
           Repo.all(
-            from [message: m] in query,
+            from [message: m, ticket: t] in query,
+              join: v in Version,
+              on: v.id == t.workflow_version_id,
               order_by: [desc: m.id],
               limit: 25,
               offset: ^((page - 1) * 25),
-              select: %{id: m.id, status: m.status, payload: m.payload}
+              select: %{
+                id: m.id,
+                status: m.status,
+                payload: m.payload,
+                types:
+                  fragment(
+                    """
+                      CASE WHEN ? = 'succeeded' THEN ARRAY(
+                        SELECT f->>'type' FROM jsonb_array_elements(?->'communications') AS c,
+                          jsonb_array_elements_text(c->'fields') WITH ORDINALITY AS r(ref,pos),
+                          jsonb_array_elements(?->'sections') AS s, jsonb_array_elements(s->'fields') AS f
+                        WHERE c->>'key' = ?->>'release' AND (s->>'key') || '.' || (f->>'key') = r.ref ORDER BY r.pos)
+                      ELSE ARRAY[]::text[] END
+                    """,
+                    m.status,
+                    v.definition,
+                    v.definition,
+                    m.payload
+                  )
+              }
           )
           |> Enum.map(fn row ->
+            content = if row.status == "succeeded", do: row.payload["content"], else: []
+
+            cells =
+              Enum.with_index(content, fn field, i -> {Enum.at(row.types, i), field["value"]} end)
+
             %{
               id: row.id,
               label: row.payload["label"],
               status: row.status,
-              content: if(row.status == "succeeded", do: row.payload["content"], else: [])
+              content: content,
+              cells: cells
             }
+          end)
+
+        labels =
+          rows
+          |> Enum.flat_map(& &1.cells)
+          |> Instantflow.Presentation.datetime_labels(scope.organization.timezone)
+
+        rows =
+          Enum.map(rows, fn row ->
+            display_content =
+              Enum.zip_with(row.content, row.cells, fn field, {type, value} ->
+                %{
+                  label: field["label"],
+                  value: Instantflow.Presentation.value(type, value, labels)
+                }
+              end)
+
+            row |> Map.delete(:cells) |> Map.put(:display_content, display_content)
           end)
 
         %{rows: rows, total: total, page: page, pages: pages}
@@ -385,15 +444,33 @@ defmodule Instantflow.Delivery.Curated do
     )
   end
 
-  def invalidate(ticket_id) do
+  @doc """
+  Notify every historical recipient in a bounded tenant record batch, once per
+  user, using pages of 250. Include revoked relationships and inactive members:
+  the signal must also clear stale inboxes, which recheck current eligibility.
+  Only a generic invalidation is published, never snapshot content or record IDs.
+  """
+  def invalidate(_organization_id, []), do: :ok
+
+  def invalidate(organization_id, ticket_ids),
+    do: invalidate_recipient_page(organization_id, ticket_ids, 0)
+
+  defp invalidate_recipient_page(organization_id, ticket_ids, after_user_id) do
+    releases =
+      from m in Message,
+        where:
+          m.organization_id == ^organization_id and m.ticket_id in ^ticket_ids and
+            m.recipient_membership_id == parent_as(:recipient).id,
+        select: 1
+
     ids =
       Repo.all(
-        from m in Message,
-          join: member in Instantflow.Identity.Membership,
-          on: member.id == m.recipient_membership_id,
-          where: m.ticket_id == ^ticket_id,
-          distinct: member.user_id,
-          limit: 100,
+        from member in Instantflow.Identity.Membership,
+          as: :recipient,
+          where: member.organization_id == ^organization_id and member.user_id > ^after_user_id,
+          where: exists(subquery(releases)),
+          order_by: member.user_id,
+          limit: 250,
           select: {member.organization_id, member.user_id}
       )
 
@@ -404,6 +481,9 @@ defmodule Instantflow.Delivery.Curated do
         :communications_changed
       )
     end)
+
+    if length(ids) == 250,
+      do: invalidate_recipient_page(organization_id, ticket_ids, ids |> List.last() |> elem(1))
   end
 
   defp inbox_query(scope, workflow_id) do

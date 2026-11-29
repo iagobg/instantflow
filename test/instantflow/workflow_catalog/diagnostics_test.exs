@@ -39,11 +39,13 @@ defmodule Instantflow.WorkflowCatalog.DiagnosticsTest do
     assert Capabilities.descriptor("unknown") == nil
   end
 
-  test "portable validators cannot depend on tenant contexts or example implementations" do
+  test "portable validators and authoring modules stay independent of tenant contexts and examples" do
     root = Path.expand("../../../lib/instantflow/workflow_catalog", __DIR__)
 
     pure =
-      ~w(definition diagnostics calculation_contract capabilities interface interchange schema)
+      ~w(definition diagnostics calculation_contract capabilities interface interchange schema
+         view_contract authoring actor_selectors assignment_authoring budget_authoring document_authoring
+         guard_authoring handoff_authoring view_authoring)
 
     for file <- pure do
       ast = root |> Path.join(file <> ".ex") |> File.read!() |> Code.string_to_quoted!()

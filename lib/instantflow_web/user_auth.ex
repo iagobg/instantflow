@@ -67,11 +67,16 @@ defmodule InstantflowWeb.UserAuth do
 
         validate = fn socket ->
           Instantflow.Tenant.with_connection(fn ->
-            case Identity.scope_for_token(session["user_token"], scope.organization_id) do
-              nil ->
+            case Identity.read_session(session["user_token"], scope, fn context ->
+                   fresh = Instantflow.Tenant.context_scope!(context)
+                   fresh = Instantflow.Repo.preload(fresh, :department)
+
+                   {fresh, assign_navigation(socket, context)}
+                 end) do
+              {:error, _} ->
                 {:halt, Phoenix.LiveView.redirect(socket, to: "/organizacoes")}
 
-              fresh ->
+              {:ok, {fresh, socket}} ->
                 if(
                   socket.view in [
                     InstantflowWeb.TemplateLive,
@@ -81,27 +86,19 @@ defmodule InstantflowWeb.UserAuth do
                   do:
                     {:halt,
                      Phoenix.LiveView.redirect(socket, to: "/o/#{fresh.organization.slug}")},
-                  else:
-                    {:cont,
-                     socket
-                     |> Phoenix.Component.assign(:current_scope, fresh)
-                     |> Phoenix.Component.assign(
-                       :workspace_navigation,
-                       Instantflow.WorkflowCatalog.Workspaces.navigation(fresh)
-                     )}
+                  else: {:cont, Phoenix.Component.assign(socket, :current_scope, fresh)}
                 )
             end
           end)
         end
 
+        socket = Phoenix.Component.assign(socket, :workspace_navigation, [])
+        socket = Instantflow.Tenant.read_context(scope, &assign_navigation(socket, &1), socket)
+
         socket =
           socket
           |> Phoenix.LiveView.put_private(:validate_scope, validate)
           |> Phoenix.Component.assign(:current_scope, scope)
-          |> Phoenix.Component.assign(
-            :workspace_navigation,
-            Instantflow.WorkflowCatalog.Workspaces.navigation(scope)
-          )
           |> Phoenix.LiveView.attach_hook(:validate_session, :handle_event, fn _, _, socket ->
             validate.(socket)
           end)
@@ -121,13 +118,16 @@ defmodule InstantflowWeb.UserAuth do
           end)
           |> Phoenix.LiveView.attach_hook(:tenant_lifecycle, :handle_info, fn
             :workspaces_changed, socket ->
-              case validate.(socket) do
+              InstantflowWeb.RefreshNotifications.coalesce(socket, :workspaces_changed)
+
+              case validate.(invalidate_navigation(socket)) do
                 {:halt, socket} ->
                   {:halt, socket}
 
                 {:cont, socket} ->
                   if socket.view in [
                        InstantflowWeb.ProcessesLive,
+                       InstantflowWeb.TemplateLive,
                        InstantflowWeb.FlowLive,
                        InstantflowWeb.ProcessLive,
                        InstantflowWeb.RequestsLive
@@ -155,18 +155,21 @@ defmodule InstantflowWeb.UserAuth do
                  ],
                  do: send(self(), :reconcile)
 
-              case validate.(socket) do
+              case validate.(invalidate_navigation(socket)) do
                 {:halt, socket} -> {:halt, socket}
                 {:cont, socket} -> {:halt, socket}
               end
 
             :permissions_changed, socket ->
+              InstantflowWeb.RefreshNotifications.coalesce(socket, :permissions_changed)
+
               case validate.(socket) do
                 {:halt, socket} ->
                   {:halt, socket}
 
                 {:cont, socket} ->
                   if socket.view in [
+                       InstantflowWeb.TemplateLive,
                        InstantflowWeb.RequestLive,
                        InstantflowWeb.ParticipantLive,
                        InstantflowWeb.MessagesLive,
@@ -180,11 +183,34 @@ defmodule InstantflowWeb.UserAuth do
                      else: {:halt, socket}
               end
 
-            _, socket ->
+            message, socket ->
+              InstantflowWeb.RefreshNotifications.coalesce(socket, message)
               validate.(socket)
           end)
 
         {:cont, socket}
     end
   end
+
+  # This key only controls a bounded presentation projection. Every callback
+  # still proves its session and loads current membership/grants before comparing.
+  # The generation arrives in the existing organization read, without another SQL call.
+  defp assign_navigation(socket, context) do
+    scope = Instantflow.Tenant.context_scope!(context)
+    key = {Instantflow.Access.fingerprint(scope), scope.organization.catalog_generation}
+
+    if socket.private[:workspace_navigation_key] == key do
+      socket
+    else
+      socket
+      |> Phoenix.Component.assign(
+        :workspace_navigation,
+        Instantflow.WorkflowCatalog.Workspaces.navigation_in_context(context)
+      )
+      |> Phoenix.LiveView.put_private(:workspace_navigation_key, key)
+    end
+  end
+
+  defp invalidate_navigation(socket),
+    do: Phoenix.LiveView.put_private(socket, :workspace_navigation_key, nil)
 end

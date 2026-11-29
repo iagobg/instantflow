@@ -94,6 +94,12 @@ defmodule InstantflowWeb.CoreComponents do
 
   def icon(assigns) do
     paths = %{
+      "hero-plus" => "M12 4.5v15m7.5-7.5h-15",
+      "hero-x-mark" => "m6 18 12-12M6 6l12 12",
+      "hero-chevron-down" => "m19.5 8.25-7.5 7.5-7.5-7.5",
+      "hero-queue-list" =>
+        "M3.75 12h16.5m-16.5 3.75h16.5M4.5 19.5h15a.75.75 0 0 0 .75-.75V9a.75.75 0 0 0-.75-.75h-15a.75.75 0 0 0-.75.75v9.75c0 .414.336.75.75.75ZM6 4.5h12",
+      "hero-bars-3" => "M3.75 6.75h16.5M3.75 12h16.5M3.75 17.25h16.5",
       "hero-arrow-right" => "M4 12h16m-6-6 6 6-6 6",
       "hero-squares-2x2" => "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
       "hero-users" =>
@@ -104,6 +110,9 @@ defmodule InstantflowWeb.CoreComponents do
         "M12 8h.01M11 12h1v5h1M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0",
       "hero-arrow-right-on-rectangle" => "M9 5H4v14h5M10 12h12m-5-5 5 5-5 5",
       "hero-moon" => "M21 13A9 9 0 0 1 11 3 9 9 0 1 0 21 13",
+      "hero-adjustments-horizontal" =>
+        "M3 7h5m4 0h9M3 17h10m4 0h4M12 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0m5 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+      "hero-magnifying-glass" => "M16.5 16.5 21 21M18.5 11a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0",
       "hero-share" =>
         "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm12 7a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM9 11l6-5M9 13l6 5"
     }

@@ -30,7 +30,8 @@ defmodule InstantflowWeb.OrganizationLiveTest do
     conn = login(conn, f.admin)
     {:ok, tab_a, _} = live(conn, ~p"/o/horizonte/equipe")
     {:ok, tab_b, _} = live(conn, ~p"/o/#{organization.slug}")
-    assert has_element?(tab_b, "h2", "Outra Escola")
+    assert has_element?(tab_b, "#workspace-organization strong", "Outra Escola")
+    assert has_element?(tab_b, "#destination-directory #processes-heading")
     refute has_element?(tab_b, "a[href='/o/#{organization.slug}/equipe']")
 
     render_submit(tab_a, "invite", %{

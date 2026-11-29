@@ -33,7 +33,7 @@ As the Horizonte administrator, open **Modelos de fluxo**, create a unique key s
 
 Review the explicit JSON export, download it and import a new independent copy with a distinct key. The import is an unpublished draft with unresolved local mappings. Resolve them, review and publish explicitly. Export contains structure and symbols only, never requests, funds, student records, counselor notes, users or active assignments.
 
-In Aurora, its administrator can import the definition independently and change its name/labels. Map only Aurora departments/accounts/profiles. Verify Horizonte's published name and existing pinned requests remain unchanged. The shared Horizonte administrator's Aurora staff membership must not author or export there. [Authoring and interchange](template-editor.md), [PT-BR authoring guide](../design/workflow_authoring_guide.pt-BR.md).
+In Aurora, its administrator can import the definition independently and change its name/labels. Map only Aurora departments/accounts/profiles. Verify Horizonte's published name and existing pinned requests remain unchanged. The shared Horizonte administrator's Aurora staff membership must not author or export there. [Authoring and interchange](template-editor.md), [workflow authoring guide](../design/workflow_authoring_guide.md).
 
 ## Automated integrated walkthrough and recovery
 

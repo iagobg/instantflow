@@ -1,23 +1,26 @@
 defmodule Instantflow.Delivery do
   @moduledoc "Organization-bound polling, bounded per tenant; suspension and finalization serialize on the organization lock."
   import Ecto.Query
-  alias Instantflow.{Repo, Tenant, WorkflowRuntime}
+  alias Instantflow.{Repo, Tenant}
   alias Instantflow.Delivery.{Attempt, Message}
-  alias Instantflow.WorkflowRuntime.Ticket
+  alias Instantflow.WorkflowRuntime.{Notifications, Ticket}
+  require Logger
 
   def pending_ids(organization_id) do
-    case Tenant.raw(organization_id, fn ->
-           Repo.all(
-             from m in Message,
-               where: m.organization_id == ^organization_id and m.status == "pending",
-               order_by: m.id,
-               limit: ^Application.get_env(:instantflow, :delivery_batch_per_organization, 20),
-               select: m.id
-           )
-         end) do
+    case Tenant.raw(organization_id, fn -> pending_ids!(organization_id) end) do
       {:ok, ids} -> ids
       _ -> []
     end
+  end
+
+  defp pending_ids!(organization_id) do
+    Repo.all(
+      from m in Message,
+        where: m.organization_id == ^organization_id and m.status == "pending",
+        order_by: m.id,
+        limit: ^Application.get_env(:instantflow, :delivery_batch_per_organization, 20),
+        select: m.id
+    )
   end
 
   def process(organization_id, id) do
@@ -27,9 +30,18 @@ defmodule Instantflow.Delivery do
 
       if message do
         # Match retry/command lock order: organization, ticket, outbox row.
-        Repo.one!(from t in Ticket, where: t.id == ^message.ticket_id, lock: "FOR UPDATE")
+        ticket =
+          Repo.one!(from t in Ticket, where: t.id == ^message.ticket_id, lock: "FOR UPDATE")
+
         message = Repo.one(from m in Message, where: m.id == ^id, lock: "FOR UPDATE")
-        apply_message!(organization_id, message)
+
+        if message && message.status == "pending" do
+          result = apply_message!(organization_id, message)
+          refresh_batch!(organization_id, [message], %{ticket.id => ticket})
+          result
+        else
+          :already_processed
+        end
       else
         :already_processed
       end
@@ -38,7 +50,6 @@ defmodule Instantflow.Delivery do
 
   defp apply_message!(organization_id, message) do
     if message && message.status == "pending" do
-      if message.kind == "refresh", do: refresh!(organization_id, message)
       number = message.attempts + 1
 
       result =
@@ -80,108 +91,152 @@ defmodule Instantflow.Delivery do
     end
   end
 
-  defp process_batch(_organization_id, []), do: {:ok, 0}
-
-  defp process_batch(organization_id, ids) do
+  defp process_batch(organization_id) do
     Tenant.raw(organization_id, fn ->
-      Tenant.authorization_gate!(organization_id)
-
-      ticket_ids =
-        Repo.all(from m in Message, where: m.id in ^ids, select: m.ticket_id, distinct: true)
-
-      tickets =
-        Repo.all(from t in Ticket, where: t.id in ^ticket_ids, order_by: t.id, lock: "FOR UPDATE")
-        |> Map.new(&{&1.id, &1})
-
-      messages =
-        Repo.all(
-          from m in Message,
-            where: m.id in ^ids and m.status == "pending",
-            order_by: m.id,
-            lock: "FOR UPDATE"
-        )
-
-      {refreshes, other} =
-        Enum.split_with(
-          messages,
-          &(&1.kind == "refresh" and &1.behavior == "success" and
-              String.starts_with?(&1.key, "event:"))
-        )
-
-      # Keep the selected per-organization bound, one immutable attempt per intent, and
-      # one authorization/broadcast pass per ticket, without repeated transaction setup.
-      refreshes
-      |> Enum.group_by(& &1.ticket_id)
-      |> Enum.sort_by(&elem(&1, 0))
-      |> Enum.each(fn {id, group} ->
-        refresh!(organization_id, hd(group), Map.fetch!(tickets, id))
-      end)
-
-      if refreshes != [] do
-        now = DateTime.utc_now(:second)
-
-        attempts =
-          Enum.map(
-            refreshes,
-            &%{
-              organization_id: organization_id,
-              outbox_message_id: &1.id,
-              number: &1.attempts + 1,
-              result: "succeeded",
-              actor_id: &1.retried_by_id,
-              inserted_at: now,
-              updated_at: now
-            }
-          )
-
-        Repo.insert_all(Attempt, attempts)
-        refresh_ids = Enum.map(refreshes, & &1.id)
-
-        Repo.update_all(from(m in Message, where: m.id in ^refresh_ids),
-          set: [status: "succeeded", updated_at: now],
-          inc: [attempts: 1]
-        )
-      end
-
-      Enum.each(other, &apply_message!(organization_id, &1))
-      length(messages)
+      process_messages!(organization_id, pending_ids!(organization_id))
     end)
+  end
+
+  defp process_messages!(_organization_id, []), do: 0
+
+  defp process_messages!(organization_id, ids) do
+    Tenant.authorization_gate!(organization_id)
+
+    ticket_ids =
+      Repo.all(from m in Message, where: m.id in ^ids, select: m.ticket_id, distinct: true)
+
+    tickets =
+      Repo.all(from t in Ticket, where: t.id in ^ticket_ids, order_by: t.id, lock: "FOR UPDATE")
+      |> Map.new(&{&1.id, &1})
+
+    messages =
+      Repo.all(
+        from m in Message,
+          where: m.id in ^ids and m.status == "pending",
+          order_by: m.id,
+          lock: "FOR UPDATE"
+      )
+
+    {refreshes, other} =
+      Enum.split_with(
+        messages,
+        &(&1.kind == "refresh" and &1.behavior == "success" and
+            String.starts_with?(&1.key, "event:"))
+      )
+
+    if refreshes != [] do
+      now = DateTime.utc_now(:second)
+
+      attempts =
+        Enum.map(
+          refreshes,
+          &%{
+            organization_id: organization_id,
+            outbox_message_id: &1.id,
+            number: &1.attempts + 1,
+            result: "succeeded",
+            actor_id: &1.retried_by_id,
+            inserted_at: now,
+            updated_at: now
+          }
+        )
+
+      Repo.insert_all(Attempt, attempts)
+      refresh_ids = Enum.map(refreshes, & &1.id)
+
+      Repo.update_all(from(m in Message, where: m.id in ^refresh_ids),
+        set: [status: "succeeded", updated_at: now],
+        inc: [attempts: 1]
+      )
+    end
+
+    Enum.each(other, &apply_message!(organization_id, &1))
+    refresh_batch!(organization_id, messages, tickets)
+    length(messages)
   end
 
   # Business bursts may have several intents for the same committed revision. Persist
   # a checkpoint with attempt status, so a crash before commit retries the invalidation.
   # Delivery outcomes change without changing the ticket revision and must always notify.
-  defp refresh!(organization_id, message) do
-    ticket = Repo.one!(from t in Ticket, where: t.id == ^message.ticket_id, lock: "FOR UPDATE")
-    refresh!(organization_id, message, ticket)
-  end
+  defp refresh_batch!(organization_id, messages, tickets) do
+    ids =
+      messages
+      |> Enum.filter(fn message ->
+        ticket = Map.fetch!(tickets, message.ticket_id)
 
-  defp refresh!(organization_id, message, ticket) do
-    outcome? = String.starts_with?(message.key, "delivery-result:")
+        message.kind == "refresh" and
+          (String.starts_with?(message.key, "delivery-result:") or
+             ticket.revision > ticket.refreshed_revision)
+      end)
+      |> Enum.map(& &1.ticket_id)
+      |> Enum.uniq()
+      |> Enum.sort()
 
-    if outcome? or ticket.revision > ticket.refreshed_revision do
-      WorkflowRuntime.invalidate_lists(organization_id, message.ticket_id)
-      Instantflow.Delivery.Curated.invalidate(message.ticket_id)
+    Notifications.invalidate_recipients(organization_id, ids)
 
+    for id <- ids do
       Phoenix.PubSub.broadcast(
         Instantflow.PubSub,
-        topic(organization_id, message.ticket_id),
-        {:ticket_changed, organization_id, message.ticket_id}
+        topic(organization_id, id),
+        {:ticket_changed, organization_id, id}
       )
+    end
 
-      ticket |> Ecto.Changeset.change(refreshed_revision: ticket.revision) |> Repo.update!()
+    advanced =
+      Enum.filter(ids, fn id ->
+        ticket = Map.fetch!(tickets, id)
+        ticket.revision > ticket.refreshed_revision
+      end)
+
+    if advanced != [] do
+      now = DateTime.utc_now(:second)
+
+      Repo.update_all(
+        from(t in Ticket,
+          where: t.id in ^advanced,
+          update: [set: [refreshed_revision: t.revision, updated_at: ^now]]
+        ),
+        []
+      )
     end
   end
 
-  def drain do
-    %{rows: rows} = Repo.query!("SELECT id FROM dispatch_organizations()")
+  @doc "Process one bounded page. Repeated schedulers should retain drain_page/1's cursor."
+  def drain, do: drain_page().results
 
-    # Each organization receives one bounded batch each pass, irrespective of the preceding tenant's backlog.
-    Enum.map(rows, fn [id] ->
-      Instantflow.PrivateDocuments.purge_expired(id)
-      Instantflow.Calculations.purge_expired(id)
-      {id, process_batch(id, pending_ids(id))}
-    end)
+  def drain_page(cursor \\ 0) when is_integer(cursor) and cursor >= 0 do
+    started = System.monotonic_time()
+    limit = Application.get_env(:instantflow, :delivery_organizations_per_pass, 50)
+
+    %{rows: rows} =
+      Repo.query!("SELECT id FROM public.delivery_organizations($1, $2)", [cursor, limit])
+
+    results =
+      Enum.map(rows, fn [id] ->
+        # A failed tenant must not prevent progress for the rest of this page.
+        result =
+          try do
+            process_batch(id)
+          rescue
+            _ ->
+              Logger.warning("outbox_tenant_failed")
+              {:error, :dispatch_failed}
+          end
+
+        {id, result}
+      end)
+
+    :telemetry.execute(
+      [:instantflow, :delivery, :pass],
+      %{
+        duration: System.monotonic_time() - started,
+        organizations: length(rows),
+        failures: Enum.count(results, fn {_, result} -> match?({:error, _}, result) end)
+      },
+      %{}
+    )
+
+    %{cursor: if(rows == [], do: 0, else: rows |> List.last() |> hd()), results: results}
   end
 
   def retry(actor, id) do
@@ -212,14 +267,14 @@ defmodule Instantflow.Delivery do
             lock: "FOR UPDATE"
         )
 
-      case WorkflowRuntime.get(actor, ticket.id) do
-        {:ok, data} ->
-          unless data.can_retry && Enum.any?(data.deliveries, &(&1.id == id)),
-            do: Repo.rollback(:forbidden)
+      version = Repo.get!(Instantflow.WorkflowCatalog.Version, ticket.workflow_version_id)
+      events = Instantflow.WorkflowRuntime.History.authorized_query(actor, ticket, version)
+      deliveries = Instantflow.WorkflowRuntime.History.deliveries_query(events, ticket)
 
-        _ ->
-          Repo.rollback(:forbidden)
-      end
+      unless Instantflow.WorkflowRuntime.Policy.discover?(actor, ticket, version) and
+               Instantflow.WorkflowRuntime.Policy.retry?(actor, ticket, version) and
+               Repo.exists?(from m in deliveries, where: m.id == ^id),
+             do: Repo.rollback(:forbidden)
 
       Instantflow.WorkflowCatalog.Retirement.require_active!(ticket.workflow_version_id)
 

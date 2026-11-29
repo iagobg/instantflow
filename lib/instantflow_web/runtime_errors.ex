@@ -1,4 +1,47 @@
 defmodule InstantflowWeb.RuntimeErrors do
+  def transition(actor, id, edge, error, surface)
+      when error in [:required_fields, :attachment_not_ready, :guard_failed] do
+    case Instantflow.WorkflowRuntime.TransitionFeedback.hint(actor, id, edge, error, surface) do
+      {:fill, label, true} ->
+        "Preencha e salve o campo “#{label}” no registro antes de confirmar."
+
+      {:fill, label, false} ->
+        "Peça à equipe responsável que preencha o campo “#{label}”."
+
+      {:review, label, true} ->
+        "Confira o valor de “#{label}” no registro e salve a correção antes de confirmar."
+
+      {:review, label, false} ->
+        "Peça à equipe responsável que confira “#{label}”."
+
+      {:upload, label, true} ->
+        "Envie um arquivo para “#{label}” no registro e aguarde a liberação pela equipe responsável."
+
+      {:upload, label, false} ->
+        "Peça à equipe responsável o envio de um arquivo válido para “#{label}”."
+
+      {:delivery, label, "failed", true} ->
+        "Em Entregas ou Comunicações do registro, tente novamente “#{label}” antes de confirmar."
+
+      {:delivery, label, "ambiguous", true} ->
+        "Confira o resultado de “#{label}” em Comunicações do registro."
+
+      {:delivery, label, "pending", _} ->
+        "Aguarde a conclusão de “#{label}” antes de confirmar."
+
+      {:delivery, label, _, false} ->
+        "Peça à equipe responsável que confira o resultado de “#{label}”."
+
+      {:waiting_document, label} ->
+        "O documento “#{label}” está em quarentena. Aguarde a conferência da equipe responsável."
+
+      _ ->
+        "Uma condição desta ação ainda está pendente. Consulte a equipe responsável pelo registro."
+    end
+  end
+
+  def transition(_, _, _, reason, _), do: message(reason)
+
   def message(:retired_invitation),
     do: "Este convite antigo foi descontinuado. Solicite um novo convite de participante."
 
@@ -83,6 +126,10 @@ defmodule InstantflowWeb.RuntimeErrors do
     do: "Preencha e salve todos os campos obrigatórios antes de avançar."
 
   def message(:reason_required), do: "Informe o motivo para realizar esta ação."
+  def message(:family_instruction_required), do: "Descreva o que a família precisa corrigir."
+
+  def message(:invalid_family_instruction),
+    do: "Escreva uma orientação para a família de até 2.000 caracteres."
 
   def message(:guard_failed),
     do: "As condições para avançar ainda não foram atendidas. Confira as entregas simuladas."

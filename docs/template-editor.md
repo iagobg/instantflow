@@ -8,7 +8,7 @@ The diagram follows a top-to-bottom layout with aligned main stages, labelled ri
 
 ## Import and export
 
-The authoritative artifacts are [schema](../priv/templates/workflow-1.0.schema.json), [capability catalogue](../priv/templates/capabilities-1.0.json), [PT-BR authoring guide](../design/workflow_authoring_guide.pt-BR.md), and [examples](../design/examples). Format 1.0 is final for this increment. Existing immutable `1.0-draft` versions remain readable and clonable; exports normalize that spelling to `1.0`. New imports accept only `1.0`; unsupported versions fail explicitly, with no silent property removal.
+The authoritative artifacts are [schema](../priv/templates/workflow-1.0.schema.json), [capability catalogue](../priv/templates/capabilities-1.0.json), [workflow authoring guide](../design/workflow_authoring_guide.md), and [examples](../design/examples). Format 1.0 is final for this increment. Existing immutable `1.0-draft` versions remain readable and clonable; exports normalize that spelling to `1.0`. New imports accept only `1.0`; unsupported versions fail explicitly, with no silent property removal.
 
 The importer checks the 1 MiB limit and depth before decoding, rejects duplicate keys, validates the delivered JSON Schema vocabulary, then validates references, typed guards, reachability and terminal paths. This is the same validator used by publication; editing permits structurally valid drafts with unfinished graphs. It rejects unknown actions, capabilities, properties and inline code. The schema evaluator is intentionally limited to the keywords present in the delivered schema; it is not a general-purpose JSON Schema service. Its vocabulary is covered by tests.
 

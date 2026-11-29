@@ -38,20 +38,24 @@ defmodule InstantflowWeb.BudgetsLiveTest do
     target = ~p"/o/horizonte/processos/#{f.version.workflow_id}/p/finance"
     {:ok, first, _} = live(login(conn, f.finance), target)
     {:ok, second, _} = live(login(build_conn(), f.finance), target)
-    assert has_element?(first, "#process-finance-accounts", "10000")
+    assert has_element?(first, "#process-finance-accounts", "R$ 100,00")
 
     first
     |> form("#process-finance-allocation",
       finance_allocation: %{
         account_id: f.account.id,
-        amount: "500",
+        reais: "5,00",
         reason: "Complemento fictício"
       }
     )
     |> render_submit()
 
-    assert has_element?(first, "#process-finance-accounts", "10500")
-    assert has_element?(second, "#process-finance-accounts", "10500")
+    assert has_element?(first, "#finance-allocation-review", "R$ 5,00")
+    assert has_element?(first, "#process-finance-accounts .available dd", "R$ 100,00")
+    first |> element("#process-finance-allocate") |> render_click()
+
+    assert has_element?(first, "#process-finance-accounts", "R$ 105,00")
+    assert has_element?(second, "#process-finance-accounts", "R$ 105,00")
 
     for grant <- Instantflow.Identity.scope(f.finance.user_id, f.finance.organization_id).grants do
       assert {:ok, _} = Instantflow.Access.revoke(f.admin, grant.id)
@@ -92,6 +96,66 @@ defmodule InstantflowWeb.BudgetsLiveTest do
     assert [%{allocated: 10_000}] = Finance.accounts(f.finance)
   end
 
+  test "a core record change causes no SQL in an unrelated workspace", %{conn: conn} do
+    f = Instantflow.WorkflowFixtures.workflow_fixture()
+    id = Instantflow.WorkflowFixtures.create_ticket(f)
+    Instantflow.Delivery.drain()
+    assert {:error, :not_found} = Instantflow.WorkflowRuntime.get(f.admin, id)
+
+    {:ok, view, _} =
+      live(login(conn, f.admin), ~p"/o/horizonte/processos/#{f.version.workflow_id}")
+
+    assert has_element?(view, "#process-view-navigation")
+    probe = start_supervised!({Instantflow.Diagnostics.QueryProbe, owner: view.pid})
+
+    assert {:ok, _} =
+             Instantflow.WorkflowFixtures.save(
+               f.requester,
+               id,
+               Instantflow.WorkflowFixtures.values()
+             )
+
+    Instantflow.Delivery.drain()
+    render(view)
+    assert Instantflow.Diagnostics.QueryProbe.finish(probe).statements == 0
+    assert has_element?(view, "#process-view-navigation")
+  end
+
+  test "shared-account views converge for financial records the viewer cannot discover", %{
+    conn: conn
+  } do
+    f = finance_fixture() |> expose()
+
+    {:ok, _} =
+      Instantflow.Access.grant(f.admin, f.admin.id, f.admin.department_id, "finance_allocator")
+
+    id = request(f)
+    Instantflow.Delivery.drain()
+    assert {:error, :not_found} = Instantflow.WorkflowRuntime.get(f.admin, id)
+
+    definition = Map.put(f.version.definition, "template_key", "shared_budget_observer")
+    bindings = put_in(f.version.bindings, ["roles", "finance"], ["finance_allocator"])
+    {:ok, observer_version} = Instantflow.WorkflowCatalog.publish(f.admin, definition, bindings)
+
+    {:ok, source, _} =
+      live(login(conn, f.finance), ~p"/o/horizonte/processos/#{f.version.workflow_id}/p/finance")
+
+    {:ok, observer, _} =
+      live(
+        login(build_conn(), f.admin),
+        ~p"/o/horizonte/processos/#{observer_version.workflow_id}/p/finance"
+      )
+
+    assert has_element?(source, "#process-finance-accounts .available dd", "R$ 100,00")
+    assert has_element?(observer, "#process-finance-accounts .available dd", "R$ 100,00")
+
+    assert {:ok, _} = Instantflow.WorkflowFixtures.transition(f.finance, id, "reserve")
+    Instantflow.Delivery.drain()
+    assert has_element?(source, "#process-finance-accounts .available dd", "R$ 40,00")
+    assert has_element?(observer, "#process-finance-accounts .available dd", "R$ 40,00")
+    assert {:error, :not_found} = Instantflow.WorkflowRuntime.get(f.admin, id)
+  end
+
   test "calendar presents permitted trip dates and assignment view includes the current department",
        %{conn: conn} do
     f = finance_fixture("field_trip")
@@ -102,16 +166,22 @@ defmodule InstantflowWeb.BudgetsLiveTest do
     {:ok, view, _} = live(login(conn, f.head), ~p"/o/horizonte/solicitacoes")
 
     view
-    |> form("#configured-view-form", view: %{key: "#{f.version.workflow_id}:calendar"})
-    |> render_submit()
+    |> element("#queue-view-#{f.version.workflow_id}-calendar")
+    |> render_click()
 
+    refute has_element?(view, "#queue-table")
     assert has_element?(view, "#configured-calendar time", "2026-11-12")
-    assert has_element?(view, "#configured-calendar a[href='/o/horizonte/solicitacoes/#{id}']")
+
+    assert has_element?(
+             view,
+             "#configured-calendar a#open-request-#{id}[href^='/o/horizonte/solicitacoes/#{id}?']"
+           )
 
     view
-    |> form("#configured-view-form", view: %{key: "#{f.version.workflow_id}:assignments"})
-    |> render_submit()
+    |> element("#queue-view-#{f.version.workflow_id}-assignments")
+    |> render_click()
 
+    refute has_element?(view, "#configured-calendar")
     assert has_element?(view, "#configured-table th", "Departamento atribuído")
     assert has_element?(view, "#configured-rows tr", f.head.department.name)
   end

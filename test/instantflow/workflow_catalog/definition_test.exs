@@ -40,6 +40,71 @@ defmodule Instantflow.WorkflowCatalog.DefinitionTest do
         do: assert({:error, _} = Definition.validate(changed))
   end
 
+  test "explicit corrections require the released reverse edge and a verified recipient role on its page" do
+    correction = ["transitions", Access.filter(&(&1["kind"] == "correction")), "handoff"]
+    resubmit = ["transitions", Access.filter(&(&1["kind"] == "resubmission"))]
+    page = ["interface", "pages", Access.filter(&(&1["key"] == "family_portal")), "participant"]
+
+    definition =
+      put_in(Instantflow.Examples.definition("enrollment"), correction, %{
+        "page" => "family_portal",
+        "relationship" => "family",
+        "resubmit" => "resubmit"
+      })
+
+    assert :ok = Definition.validate(definition)
+
+    for invalid <- [
+          put_in(definition, correction ++ ["page"], "unknown"),
+          put_in(definition, correction ++ ["relationship"], "unknown"),
+          put_in(definition, correction ++ ["resubmit"], "submit"),
+          put_in(definition, page ++ ["status"], false),
+          put_in(definition, page ++ ["actions"], ["submit"]),
+          put_in(definition, page ++ ["visibility_roles"], ["finance"]),
+          update_in(
+            definition,
+            resubmit ++ ["actors"],
+            &(&1 ++ [%{"role" => "guardian", "scope" => "requester"}])
+          )
+        ] do
+      assert {:error, [message | _]} = Definition.validate(invalid)
+      assert message =~ "handoff"
+    end
+  end
+
+  test "a second return from the same correction stage cannot authorize another participant" do
+    d = Instantflow.Examples.definition("enrollment")
+    correction = ["transitions", Access.filter(&(&1["kind"] == "correction")), "handoff"]
+
+    d =
+      put_in(d, correction, %{
+        "page" => "family_portal",
+        "relationship" => "family",
+        "resubmit" => "resubmit"
+      })
+
+    back = Enum.find(d["transitions"], &(&1["key"] == "resubmit"))
+
+    bypass = %{
+      back
+      | "key" => "other_return",
+        "actors" => [%{"role" => "guardian", "scope" => "requester"}]
+    }
+
+    alternate_request =
+      d["transitions"]
+      |> Enum.find(&(&1["key"] == "correct"))
+      |> Map.delete("handoff")
+      |> Map.put("key", "other_correct")
+
+    for extra <- [bypass, alternate_request] do
+      assert {:error, [message]} =
+               Definition.validate(update_in(d["transitions"], &(&1 ++ [extra])))
+
+      assert message =~ "etapa de correção exclusiva"
+    end
+  end
+
   test "guards reject incompatible values, unknown fields and unsupported operators" do
     for guard <- [
           %{"op" => "eq", "field" => "request.summary", "value" => 42},

@@ -83,6 +83,42 @@ defmodule Instantflow.ParticipantDirectoryTest do
              WorkflowFixtures.save(f.admin, f.id, %{"contact" => [f.relationship]})
   end
 
+  test "composite reference searches keep policy, selected labels and current relationships", f do
+    alias Instantflow.WorkflowRuntime.RecordProjection
+    options = [directory_queries: %{"request.contact" => "no matching name"}]
+    {:ok, projection} = RecordProjection.load(f.admin, f.id, options)
+    assert projection.data.reference_options["request.contact"] == []
+
+    assert {:ok, _} =
+             WorkflowFixtures.save(f.admin, f.id, %{
+               "summary" => "Atendimento",
+               "contact" => f.relationship
+             })
+
+    {:ok, selected} = RecordProjection.load(f.admin, f.id, options)
+
+    assert selected.data.reference_options["request.contact"] == [
+             {f.visitor.user.name, f.relationship}
+           ]
+
+    assert selected.data.reference_labels["request.contact"][f.relationship] ==
+             f.visitor.user.name
+
+    {:ok, external} = RecordProjection.load(f.visitor, f.id, options)
+    refute Map.has_key?(external.data.reference_options, "request.contact")
+
+    assert {:ok, _} =
+             Participants.command(
+               f.admin,
+               BuilderFixtures.participant_command(f.id, f.visitor.id, "revoke", 2)
+             )
+
+    {:ok, revoked} = RecordProjection.load(f.admin, f.id, options)
+    assert revoked.data.reference_options["request.contact"] == []
+    assert revoked.data.reference_labels["request.contact"] == %{}
+    assert {:error, :not_found} = RecordProjection.load(f.visitor, f.id, options)
+  end
+
   test "revocation removes labels/options and prevents saves or transitions using stale selections",
        f do
     assert {:ok, _} =
@@ -113,6 +149,38 @@ defmodule Instantflow.ParticipantDirectoryTest do
              WorkflowFixtures.save(f.admin, f.id, %{"summary" => "Atendimento", "contact" => nil})
 
     assert {:ok, _} = WorkflowFixtures.transition(f.admin, f.id, "complete")
+  end
+
+  test "SQL history visibility matches relationship policy including malformed suffixes", f do
+    operations =
+      ~w(participant:create:claimant participant:verify:claimant participant:legacy:claimant
+      participant:verify:claimant:extra participant:claimant document:upload:request.contact
+      document:legacy:customer_details document:upload:unknown.field release:unknown)
+
+    for {operation, revision} <- Enum.with_index(operations, 4),
+        do: Instantflow.HistoryFixtures.append(f.clerk, f.id, revision..revision, operation)
+
+    for actor <- [f.admin, f.clerk, f.visitor] do
+      Instantflow.Tenant.read(actor, fn fresh ->
+        ticket = Repo.get!(Instantflow.WorkflowRuntime.Ticket, f.id)
+
+        expected =
+          Repo.all(from e in Instantflow.WorkflowRuntime.Event, where: e.ticket_id == ^f.id)
+          |> Enum.filter(
+            &Instantflow.WorkflowRuntime.Policy.history?(fresh, ticket, f.version, &1)
+          )
+          |> Enum.map(& &1.id)
+          |> Enum.sort()
+
+        actual =
+          Instantflow.WorkflowRuntime.History.authorized_query(fresh, ticket, f.version)
+          |> Repo.all()
+          |> Enum.map(& &1.id)
+          |> Enum.sort()
+
+        assert actual == expected
+      end)
+    end
   end
 
   test "subject references require a subject relationship and retain portable symbolic declarations",

@@ -104,8 +104,45 @@ defmodule InstantflowWeb.PinnedOperationalNavigationTest do
     render_click(view, "reconcile", %{})
     assert has_element?(view, "#checkout_payment_method option[value='pix']")
 
-    assert {:error, {:live_redirect, _}} =
-             live(login(build_conn(), operator), ~p"/o/horizonte/processos/#{latest.workflow_id}")
+    {:ok, history_board, _} =
+      live(login(build_conn(), operator), ~p"/o/horizonte/processos/#{latest.workflow_id}")
+
+    own_ticket = historical.sessions |> hd() |> Map.fetch!(:ticket_id)
+    private_ticket = Repo.get!(Instantflow.Operations.Session, private_session).ticket_id
+    assert has_element?(history_board, "#board-version[data-version-id='#{original.id}']")
+    assert has_element?(history_board, "#board-column-open #open-process-record-#{own_ticket}")
+    refute has_element?(history_board, "#open-process-record-#{private_ticket}")
+    refute has_element?(history_board, "#process-pages")
+    refute has_element?(history_board, "#open-visit-form")
+    refute has_element?(history_board, "#product-form")
+    refute has_element?(history_board, "#active-visit")
+    refute has_element?(history_board, "#create-process-record")
+    refute has_element?(history_board, "#process-flow-link")
+    refute has_element?(history_board, "#operations-workspace", "Current private resource")
+    history_board |> element("#board-action-#{own_ticket}") |> render_click()
+    assert has_element?(history_board, "#board-review-handoff[href='#{old_url}']")
+    refute has_element?(history_board, "#board-review-confirm")
+    history_board |> element("#board-review-cancel") |> render_click()
+    render_click(history_board, "board-review", %{"id" => private_ticket})
+    refute has_element?(history_board, "#board-review-panel")
+    receipts = Repo.aggregate(Instantflow.Operations.Receipt, :count)
+
+    render_click(history_board, "add-resource", %{
+      "resource" => %{"name" => "Forbidden new resource"}
+    })
+
+    assert Repo.aggregate(Instantflow.Operations.Receipt, :count) == receipts
+    render_click(history_board, "reconcile", %{})
+    assert has_element?(history_board, "#board-column-open #open-process-record-#{own_ticket}")
+
+    assert {:error, {:live_redirect, %{to: redirected}}} =
+             live(
+               login(build_conn(), operator),
+               ~p"/o/horizonte/processos/#{latest.workflow_id}/p/current_desk"
+             )
+
+    assert URI.parse(redirected).path ==
+             ~p"/o/horizonte/processos/#{latest.workflow_id}/p/process-board"
 
     product = Enum.find(historical.products, &(&1.id == f.soup))
 
@@ -132,6 +169,7 @@ defmodule InstantflowWeb.PinnedOperationalNavigationTest do
     before_receipts = Repo.aggregate(Instantflow.Operations.Receipt, :count)
     {:ok, _} = Access.revoke(f.actor, grant.id)
     assert_redirect(view, ~p"/o/horizonte/processos")
+    assert_redirect(history_board, ~p"/o/horizonte/processos")
     assert Operations.version_for_visit(operator, id, original.workflow_id) == nil
 
     assert Operations.workspace(operator, Operations.today(operator), original.workflow_id, id) ==

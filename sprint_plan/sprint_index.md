@@ -28,6 +28,8 @@ Dependency-ordered increments without duration estimates. Sprints 00 and 01 reta
 
 ## Active priority
 
+[Per-process boards and live collaboration](process_boards_and_collaboration.md) is in progress. Staff and participants can find historical tickets, see permitted editing activity, and review, approve or return cases directly from their process board. The release rehearsal covers keyboard and screen-reader access, lost acknowledgements, permissions and rollback. The pilot still needs independent operator observations and the Windows notebook/USB POS-80 print run. [Release evidence](../docs/evidence/process-boards/release/verification.md) · [Pilot walkthrough](../docs/evidence/process-boards/operator-walkthrough.md)
+
 [UI redesign sprint](ui_redesign.md): complete, 6/6 task groups accepted. Named local presentation candidate: ui-redesign-candidate-2026-10-26. See [final acceptance and limitations](../docs/ui-redesign-acceptance.md). VPS measurements and recording follow this freeze; no deployment is included.
 
 [School demo readiness](demo_readiness.md) is accepted for the isolated synthetic local demonstration; see [final acceptance](../docs/demo-readiness-final-acceptance.md). Sprints 12–15 remain deferred with their customer-delivery requirements preserved. Earlier checkpoint entries below retain their historical status.

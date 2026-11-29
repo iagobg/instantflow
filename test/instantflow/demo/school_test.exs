@@ -174,6 +174,17 @@ defmodule Instantflow.Demo.SchoolTest do
         completed.id
       )
 
+    correction = Enum.find(enrollment_board.rows, &(&1.stage == "correction"))
+
+    assert {:ok, %{family_correction: %{instruction: instruction}}} =
+             WorkflowRuntime.ParticipantPages.get(
+               scope("familia", org.id),
+               completed.workflow_id,
+               "family_portal",
+               correction.id
+             )
+
+    assert instruction =~ "Altere o campo Ano/série"
     refute inspect(portal) =~ "Avaliação interna fictícia"
     {:ok, family_data} = WorkflowRuntime.get(family, completed.id)
     assert Enum.map(family_data.sections, & &1.key) == ["application"]

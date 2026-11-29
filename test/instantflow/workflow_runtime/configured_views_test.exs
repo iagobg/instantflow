@@ -100,8 +100,14 @@ defmodule Instantflow.WorkflowRuntime.ConfiguredViewsTest do
           "key" => "instants",
           "label" => "Instantes",
           "type" => "calendar",
-          "columns" => ["stage"],
+          "columns" => ["stage", "request.day"],
           "calendar_field" => "request.moment"
+        },
+        %{
+          "key" => "legacy",
+          "label" => "Agenda por coluna",
+          "type" => "calendar",
+          "columns" => ["stage", "request.day"]
         }
       ])
 
@@ -124,6 +130,16 @@ defmodule Instantflow.WorkflowRuntime.ConfiguredViewsTest do
              Views.search(f.requester, version.workflow_id, "instants").rows,
              &(&1.date == "12/11/2026 09:00 (America/Sao_Paulo)")
            )
+
+    assert {:ok, _} = save(f.requester, undated, Map.put(values(), "day", "2026-11-15"))
+
+    assert %{date: nil, date_kind: "datetime"} =
+             Views.search(f.requester, version.workflow_id, "instants").rows
+             |> Enum.find(&(&1.id == undated))
+
+    assert %{date: "2026-11-15", date_kind: "date"} =
+             Views.search(f.requester, version.workflow_id, "legacy").rows
+             |> Enum.find(&(&1.id == undated))
 
     invalid =
       put_in(definition, ["views", Elixir.Access.at(0), "calendar_field"], "request.summary")

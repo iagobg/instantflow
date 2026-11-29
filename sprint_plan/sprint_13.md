@@ -57,3 +57,5 @@ The user clarified that organization-owned process definitions must generate URL
 ## Planning reorganization — 2026-10-21
 
 Renumbered from Sprint 10 to 13 under D-27, preserving task suffixes, scope and local implementation notes. Sprints 09–11 now establish the reusable builder foundation before this pilot increment. Earlier evidence retains its original numbering; no remaining task is marked complete by renumbering.
+
+The [unsent-order recovery rehearsal](../test/browser/order_draft.cjs) covers restoring an encrypted draft on the same tab, checking the pinned visit and current catalog, and reconciling a committed registration whose response was lost. The Windows notebook and USB POS-80 rehearsal still requires the physical equipment. [Operator walkthrough](../docs/restaurant-pilot.md)

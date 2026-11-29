@@ -37,7 +37,12 @@ defmodule Instantflow.WorkflowRuntime.ConfiguredQueries do
 
   def filter(query, _, _, _, _), do: query
 
-  def order(query, scope, versions, key, authorized_ids) when is_binary(key) do
+  def order(query, scope, versions, key, authorized_ids) do
+    order_by(query, ^order_terms(scope, versions, key, authorized_ids))
+  end
+
+  @doc false
+  def order_terms(scope, versions, key, authorized_ids) when is_binary(key) do
     relevant = Enum.filter(versions, &(&1.id in authorized_ids and view(&1, key)))
     first = List.first(relevant)
     sort = first && view(first, key)["sort"]
@@ -68,13 +73,13 @@ defmodule Instantflow.WorkflowRuntime.ConfiguredQueries do
         end)
 
       direction = if sort["direction"] == "asc", do: :asc_nulls_last, else: :desc_nulls_last
-      order_by(query, ^[{direction, value}, {:desc, :id}])
+      [{direction, value}, {:desc, :id}]
     else
-      from t in query, order_by: [desc: t.id]
+      [desc: :id]
     end
   end
 
-  def order(query, _, _, _, _), do: from(t in query, order_by: [desc: t.id])
+  def order_terms(_, _, _, _), do: [desc: :id]
 
   def metadata(query, scope, versions, key) when is_binary(key) do
     refs =
@@ -236,7 +241,8 @@ defmodule Instantflow.WorkflowRuntime.ConfiguredQueries do
     end
   end
 
-  defp field_value(scope, version, ref, normalize? \\ false) do
+  @doc false
+  def field_value(scope, version, ref, normalize? \\ false) do
     [section_key, field_key] = String.split(ref, ".")
     section = Enum.find(version.definition["sections"], &(&1["key"] == section_key))
 

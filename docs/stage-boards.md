@@ -1,13 +1,23 @@
 # D03 — Authorized stage boards
 
 Implemented over the shared record projection, starting from 68894ba. Workflow
-names and school keys do not select application behavior. Configured board views
-now render published stages in definition order, including empty stages, with
-cards drawn from the same authorized section projection as other record views.
+names and school keys do not select application behavior. The process board renders published stages in definition order, including empty stages. For each publication it uses an authorized configured board when available, then an authorized table, calendar or assignment view. Its cards use the selected source’s record and field permissions.
 Table, calendar and assignment views retain their existing page behavior. The global
 request-list board chooser navigates to this same process board; its old mixed-version
 grid has been removed. The selected configured view is carried as a public view key
 in the process URL, without adding another board engine.
+
+## Rollout and rollback
+
+Set these environment variables on every application node and restart the release to apply them. Each accepts `true` or `false` and defaults to `true`.
+
+| Setting | When set to `false` |
+| --- | --- |
+| `BOARD_DRAG` | Cards keep their **Ações** menu. The server returns no drop targets. |
+| `BOARD_ACTIONS` | Boards remain readable. Participants and staff open the ticket detail to act, and drag is disabled. |
+| `PROCESS_BOARDS` | Process and participant entries show the permitted list. A board-only declaration supplies its authorized rows to the list. Existing detail links continue to open. |
+
+To roll out gradually, enable board reading first, card decisions second and drag last. Each switch changes the available interface at startup. Published versions, ticket stages and command receipts stay in the database. The rollback rehearsal confirms a decision, withdraws the controls, then opens its ticket at the same URL and checks its publication and receipt count. [Rollback regression](../test/instantflow_web/live/board_rollout_live_test.exs)
 
 ## Read and version contracts
 
@@ -50,38 +60,30 @@ assignment filters. Live invalidations preserve the selected version and filters
 clamp pages after moves, and recompute counts. Request list/workspace invalidations
 and periodic reconciliation remain responsible for delivery and revocation.
 
-Opening a card uses the existing case URL. No drag/drop writer or alternate
-transition path was introduced. Normal guarded commands retain validation,
-revision checking and idempotency. Keep a board tab open to observe a case action
-from another tab; a new workspace navigation/reload starts with its normal default
-view, as before this change.
+Selecting **Ir para etapa** brings the chosen stage into view, including stages beyond the first window. Option counts respect the current viewer and other filters. **Caminhos** opens the diagram for that stage and board publication. Returning restores the selected stage, publication and case page. Each stage keeps its column color when you filter the board. The heading shows its name and total, and a partial count appears when its cards span multiple pages. On phones each column occupies the board width. **Filtros** contains the secondary filters and totals. When several publications are available, their selector appears above the stage picker. **Localizar registro** finds an accessible ticket by number or by text in a readable configured column. Selecting a match opens its publication, stage and card page. Opening the ticket and returning restores the search and keyboard focus.
 
-## Roteiro curto em PT-BR
+Participant pages use their own published audience rules. The participant board groups tickets by stage only when that page releases status, and shows only stages containing the reader’s records. Otherwise it displays one **Meus registros** column. Exact-number lookup checks the ticket’s original publication and page permissions. Publication and page choices respect the reader’s current relationship to each ticket.
 
-Use [a preparação isolada](school-demo.md). O processo continua em
-[localhost:4001](http://localhost:4001/o/horizonte/processos/1) neste ambiente local;
-IDs de outras instalações devem ser obtidos pela navegação normal.
+## Decisions on board cards
 
-1. Entre como admin@escola.example e abra o processo de requisições.
-2. Em Visualização, escolha **Gargalos por etapa** e clique em **Filtrar**.
-3. Confira **Versão publicada do quadro**, o cabeçalho da versão e os totais de
-   cada coluna. Use a rolagem horizontal para mostrar recebimento e etapas finais.
-4. Se uma etapa tiver mais de dez casos, use Anterior/Próxima dentro dela. Se o
-   processo tiver mais de dez etapas, use a paginação de etapas. Esses controles
-   substituem somente a página de casos/etapas consultada; não movem casos.
-5. Abra um caso com Ctrl+clique para manter o quadro conectado na aba original.
-   Na instalação limpa, Tintas começa em Aprovação financeira; no estado atual
-   após os ensaios, Livros ocupa essa etapa. Execute uma ação que o caso oferece
-   e volte à aba do quadro para observar coluna e contagens atualizadas.
-6. No caso, escolha **Ver fluxo desta versão**. A etapa e versão devem corresponder
-   ao caso/coluna; um rascunho do editor não altera essa publicação.
-7. Em outra sessão ou após sair da conta, entre como docente@escola.example.
-   O quadro mostra somente Cadernos e suas contagens autorizadas. As outras
-   etapas continuam presentes, com zero casos acessíveis. Essa conta não aprova
-   propostas nem reserva orçamento.
-8. Retorne ao apresentador. Para comparar publicações, escolha uma versão
-   autorizada no seletor e clique em Filtrar. A demo local possui apenas v1;
-   os testes de versões incompatíveis/históricas são descritos abaixo.
+Select **Ações** on a ticket to review its published actions and the values available on that board. Choose the action, enter the reason when required, and select **Confirmar ação**. The card and column counts update after the transition succeeds. The ticket title still opens its full detail and history. Staff handling a service checkout follow the link to the settlement screen.
+
+On desktop, dragging a card to a highlighted stage opens the same review. If two actions lead to that stage, choose which one to take. The **Ações** button works with a keyboard or touch. A participant page releases its own fields and actions. When status is private, the participant can still use an authorized action without seeing stage names.
+
+If a colleague changes the ticket during review, inspect the current data before deciding again. A correction records the reason in the ticket history and a resubmission follows the return stage defined for that ticket. If the connection drops during confirmation, reconnect on the same board to check the original command receipt. The browser stores only the ticket number and command reference for that check.
+
+## Short stage-board walkthrough
+
+Follow the [isolated setup instructions](school-demo.md). The recorded environment served the process at [localhost:4001](http://localhost:4001/o/horizonte/processos/1). On another installation, find its process ID through normal navigation.
+
+1. Sign in as `admin@escola.example` and open the requisitions process.
+2. Open **Quadro de Acompanhamento**, select a stage under **Ir para etapa**, and choose **Exibir**.
+3. Check the version and column totals. When multiple publications are available, use **Publicação do quadro** and choose **Exibir**. Use **Localizar registro** to find an older case. Open **Caminhos** to inspect the stage in its published flow, then return to the board.
+4. For a stage with more than ten cases, use **Anterior** or **Próxima** within that column. For a process with more than ten stages, use stage pagination. These controls change which cases or stages you see. Tickets stay in their current stages.
+5. Ctrl+click a case to keep the board connected in the original tab. On a clean installation, **Tintas** starts in **Aprovação financeira**. After the recorded rehearsals, **Livros** occupied that stage. Perform an action offered on the case, then return to the board tab to see its updated column and counts.
+6. On the case, select **Ver fluxo desta versão**. Check that its stage and version match the case and its column. The published version is independent of any editor draft.
+7. In a separate session, or after signing out, sign in as `docente@escola.example`. The board shows only **Cadernos** and the counts this account may see. Other stages remain visible with zero accessible cases. The teacher cannot approve proposals or reserve funds.
+8. Return to the presenter’s account. To compare publications, choose an authorized version and select **Exibir**. This local demo contained only v1. Tests for incompatible and historical versions are described below.
 
 ## Actual browser evidence — 2026-10-23
 

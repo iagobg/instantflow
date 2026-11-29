@@ -4,7 +4,7 @@ The guarded setup now installs all four school scenarios. Fresh installs contain
 29 cases: 12 enrollments, eight purchases, six trips and three incidents. This is
 fixture data over the shared platform; no workflow engine or authorization bypass
 was added. The setup safety rules are unchanged. Use [the guide](school-demo.md)
-for commands, accounts and the PT-BR script.
+for commands, accounts and the presenter script.
 
 Each new case and its initial history commit atomically behind a stable create
 receipt and advisory lock. Reruns skip its population entirely, preserving edits,

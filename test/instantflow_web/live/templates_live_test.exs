@@ -1,10 +1,161 @@
 defmodule InstantflowWeb.TemplatesLiveTest do
   use InstantflowWeb.ConnCase, async: true
+  import Ecto.Query, only: [from: 2]
   import Phoenix.LiveViewTest
   import Instantflow.IdentityFixtures
   import Instantflow.WorkflowFixtures
   alias Instantflow.{Repo, WorkflowCatalog.Templates}
   alias Instantflow.WorkflowCatalog.{Draft, Version}
+
+  test "a process name suggests a key and duplicate names create independent drafts", %{
+    conn: conn
+  } do
+    conn = login(conn, staff_fixture())
+    {:ok, list, _} = live(conn, ~p"/o/horizonte/modelos")
+    list |> form("#new-workflow-form", workflow: %{name: "   "}) |> render_submit()
+    assert has_element?(list, "#flash-error", "Informe o nome do processo")
+    assert Repo.aggregate(Draft, :count) == 0
+    params = %{workflow: %{name: "Aprovação de férias"}}
+    list |> form("#new-workflow-form", params) |> render_change()
+    assert has_element?(list, "#workflow_key[placeholder=aprovacao_de_ferias]")
+    refute has_element?(list, "#workflow_key[required]")
+    list |> form("#new-workflow-form", params) |> render_submit()
+    first = Repo.one!(Draft)
+    assert first.definition["template_key"] == "aprovacao_de_ferias"
+    assert_redirect(list, ~p"/o/horizonte/modelos/#{first.id}")
+
+    {:ok, list, _} = live(conn, ~p"/o/horizonte/modelos")
+
+    list
+    |> form("#new-workflow-form",
+      workflow: %{name: "Segundo", key: first.definition["template_key"]}
+    )
+    |> render_submit()
+
+    assert has_element?(list, "#flash-error", "Esta chave já existe")
+    assert has_element?(list, "#workflow_name[value='Segundo']")
+
+    list
+    |> form("#new-workflow-form", workflow: %{name: "Aprovação de férias", key: ""})
+    |> render_submit()
+
+    second = Repo.one!(from d in Draft, where: d.id != ^first.id)
+    assert_redirect(list, ~p"/o/horizonte/modelos/#{second.id}")
+    assert second.workflow_id != first.workflow_id
+    assert second.definition["template_key"] =~ ~r/^aprovacao_de_ferias_[a-f0-9]{8}$/
+    assert Repo.preload(second, :workflow).workflow.key == second.definition["template_key"]
+  end
+
+  test "a publisher without workspace access gets a handoff to the requester role", %{conn: conn} do
+    admin = staff_fixture()
+    {:ok, draft} = Templates.new(admin, nil, "Triagem", "form")
+
+    bindings = %{
+      "roles" => %{"requester" => ["teacher"], "reviewer" => ["staff"]},
+      "departments" => %{"responsible" => admin.department_id}
+    }
+
+    {:ok, ready} = Templates.save(admin, draft.id, draft.revision, draft.definition, bindings)
+    {:ok, version} = Templates.publish(admin, draft.id, ready.revision)
+    {:ok, editor, _} = live(login(conn, admin), ~p"/o/horizonte/modelos/#{draft.id}")
+    refute has_element?(editor, "#open-published-process")
+    assert has_element?(editor, "#published-process-handoff")
+    assert has_element?(editor, "#published-reviewers", "Responsável (Colaborador)")
+    refute has_element?(editor, "#start-published-record")
+    render_click(editor, "start-published-record")
+    assert Repo.aggregate(Instantflow.WorkflowRuntime.Ticket, :count) == 0
+    assert has_element?(editor, "#published-requesters", "Solicitante")
+    assert version.workflow_id == draft.workflow_id
+  end
+
+  test "a publication error opens the exact transition editor without discarding another form", %{
+    conn: conn
+  } do
+    f = workflow_fixture()
+    {:ok, draft} = Templates.clone(f.admin, f.version.id)
+    invalid = put_in(draft.definition, ["transitions", Elixir.Access.at(1), "to"], "missing")
+    {:ok, _} = Templates.save(f.admin, draft.id, draft.revision, invalid, draft.bindings)
+    {:ok, editor, _} = live(login(conn, f.admin), ~p"/o/horizonte/modelos/#{draft.id}")
+    editor |> form("#template-metadata", metadata: %{name: "Nome em edição"}) |> render_change()
+    editor |> element("#publication-errors a[href='#item_to']") |> render_click()
+    assert has_element?(editor, "#item_key[value='request_correction']")
+    assert has_element?(editor, "#metadata_name[value='Nome em edição']")
+    editor |> form("#template-item-form", item: %{to: "correction"}) |> render_submit()
+    refute has_element?(editor, "#publication-errors a[href='#item_to']")
+    assert has_element?(editor, "#pending-form-metadata")
+  end
+
+  test "an eligible author opens the first case under the reviewed publication", %{conn: conn} do
+    f = workflow_fixture()
+    {:ok, draft} = Templates.clone(f.admin, f.version.id)
+    {:ok, pin} = Templates.publish(f.admin, draft.id, draft.revision)
+    conn = login(conn, f.admin)
+    {:ok, editor, _} = live(conn, ~p"/o/horizonte/modelos/#{draft.id}")
+    render_change(editor, "dirty", %{"metadata" => %{"name" => "Rascunho anterior"}})
+    refute has_element?(editor, "#pending-authoring-forms")
+    assert has_element?(editor, "#authoring-save-state", "Versão publicada")
+    assert has_element?(editor, "#published-reviewers")
+    editor |> element("#start-published-record") |> render_click()
+    ticket = Repo.one!(Instantflow.WorkflowRuntime.Ticket)
+    assert ticket.workflow_version_id == pin.id
+    assert ticket.requester_id == f.admin.user_id
+    path = ~p"/o/horizonte/processos/#{pin.workflow_id}/registros/#{ticket.id}"
+    assert_redirect(editor, path)
+    {:ok, detail, _} = live(conn, path)
+    assert has_element?(detail, "#section-heading-request")
+  end
+
+  test "an old editor cannot accidentally create a record in a newer publication", %{conn: conn} do
+    f = workflow_fixture()
+    {:ok, draft} = Templates.clone(f.admin, f.version.id)
+    {:ok, second} = Templates.publish(f.admin, draft.id, draft.revision)
+    {:ok, editor, _} = live(login(conn, f.admin), ~p"/o/horizonte/modelos/#{draft.id}")
+    assert has_element?(editor, "#start-published-record")
+    {:ok, newer} = Templates.clone(f.admin, second.id)
+    {:ok, _} = Templates.publish(f.admin, newer.id, newer.revision)
+    render_click(editor, "start-published-record")
+    assert has_element?(editor, "#flash-error")
+    refute has_element?(editor, "#start-published-record")
+    assert Repo.aggregate(Instantflow.WorkflowRuntime.Ticket, :count) == 0
+  end
+
+  test "losing a separate creator grant removes a published author's first-case action", %{
+    conn: conn
+  } do
+    admin = staff_fixture()
+    {:ok, {_, grant}} = Instantflow.Access.grant(admin, admin.id, admin.department_id, "teacher")
+    {:ok, draft} = Templates.new(admin, nil, "Despacho")
+
+    bindings = %{
+      "roles" => %{"requester" => ["teacher"], "reviewer" => ["admin"]},
+      "departments" => %{"responsible" => admin.department_id}
+    }
+
+    {:ok, saved} = Templates.save(admin, draft.id, draft.revision, draft.definition, bindings)
+    {:ok, _} = Templates.publish(admin, draft.id, saved.revision)
+    {:ok, editor, _} = live(login(conn, admin), ~p"/o/horizonte/modelos/#{draft.id}")
+    assert has_element?(editor, "#start-published-record")
+    {:ok, _} = Instantflow.Access.revoke(admin, grant.id)
+    refute has_element?(editor, "#start-published-record")
+    assert has_element?(editor, "#open-published-process")
+    render_click(editor, "start-published-record")
+    assert Repo.aggregate(Instantflow.WorkflowRuntime.Ticket, :count) == 0
+  end
+
+  test "operational publication goes through the session form", %{conn: conn} do
+    f = Instantflow.OperationsFixtures.operations_fixture()
+    version = Repo.one!(Version)
+    {:ok, draft} = Templates.clone(f.actor, version.id)
+    {:ok, pin} = Templates.publish(f.actor, draft.id, draft.revision)
+    conn = login(conn, f.actor)
+    {:ok, editor, _} = live(conn, ~p"/o/horizonte/modelos/#{draft.id}")
+    path = ~p"/o/horizonte/processos/#{pin.workflow_id}/p/overview"
+    assert has_element?(editor, "#start-published-service[href='#{path}#open-visit-form']")
+    refute has_element?(editor, "#start-published-record")
+    {:ok, workspace, _} = live(conn, path)
+    assert has_element?(workspace, "#open-visit-form")
+    assert Repo.aggregate(Instantflow.WorkflowRuntime.Ticket, :count) == 0
+  end
 
   test "saving one form preserves independent pending forms and blocks publication", %{conn: conn} do
     f = workflow_fixture()
@@ -114,6 +265,27 @@ defmodule InstantflowWeb.TemplatesLiveTest do
 
     assert has_element?(editor, "#metadata_name[value='Identificação pendente']")
     assert has_element?(editor, "#publish-template[disabled]")
+
+    editor
+    |> form("#template-item-form", item: %{key: "quantity", label: "Quantidade"})
+    |> render_change()
+
+    editor |> element("#browse-items") |> render_click()
+
+    editor
+    |> form("#item-library-filter", item_filter: %{collection: "transitions"})
+    |> render_change()
+
+    assert has_element?(
+             editor,
+             "#item-library:not([hidden]) [phx-value-collection='transitions']"
+           )
+
+    refute has_element?(editor, "#template-items [phx-value-collection='fields']")
+    editor |> element("#pending-form-item a") |> render_click()
+    assert has_element?(editor, "#item-properties:not([hidden]) #item_label[value='Quantidade']")
+    assert has_element?(editor, "#pending-form-metadata")
+    assert Repo.get!(Draft, draft.id).revision == draft.revision
   end
 
   test "administrator creates a process, adds typed fields and publishes through keyboard forms",
@@ -134,6 +306,17 @@ defmodule InstantflowWeb.TemplatesLiveTest do
     assert has_element?(editor, "#template-review #participant-preview-empty")
     refute has_element?(editor, "#participant-preview-form")
     assert has_element?(editor, "#authoring-navigation a[href='#template-review']")
+    assert has_element?(editor, "#publication-errors a[href='#mapping-role-requester']")
+
+    assert has_element?(
+             editor,
+             "#authoring-navigation a[href='#authoring-people'] .editor-issue-count",
+             "3 pendências"
+           )
+
+    assert has_element?(editor, "#publication-errors a[href='#mapping-department-responsible']")
+    editor |> element("#publication-errors a[href='#mapping-role-requester']") |> render_click()
+    assert has_element?(editor, "#mapping-role-requester")
     assert has_element?(editor, "#publish-template[disabled]")
 
     editor
@@ -171,11 +354,26 @@ defmodule InstantflowWeb.TemplatesLiveTest do
     editor |> element("#publish-template") |> render_click()
     editor |> element("#confirm-publish-template") |> render_click()
     assert Repo.aggregate(Version, :count) == 1
+
+    assert has_element?(
+             editor,
+             "#open-published-process[href='/o/horizonte/processos/#{draft.workflow_id}']"
+           )
+
+    assert has_element?(editor, "#published-requesters", "Solicitante")
     refute has_element?(editor, "#flash-error")
     assert has_element?(editor, "#save-template-item[disabled]")
     editor |> element("#export-draft") |> render_click()
     assert has_element?(editor, "#draft-export-preview")
     assert has_element?(editor, "#download-draft[download='modelo-rascunho.json']")
+
+    assert {:ok, workspace, _html} =
+             editor
+             |> element("#open-published-process")
+             |> render_click()
+             |> follow_redirect(conn, ~p"/o/horizonte/processos/#{draft.workflow_id}")
+
+    assert has_element?(workspace, "#process-view-navigation")
   end
 
   test "stage ordering persists into publication and rejects stale or published edits", %{
@@ -370,6 +568,8 @@ defmodule InstantflowWeb.TemplatesLiveTest do
     editor
     |> form("#authoring-picker", picker: %{collection: "access", section: "request"})
     |> render_submit()
+
+    editor |> form("#template-item-form", item: %{scope: "participant"}) |> render_change()
 
     editor
     |> form("#template-item-form",

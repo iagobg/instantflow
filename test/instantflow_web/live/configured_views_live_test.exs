@@ -53,7 +53,7 @@ defmodule InstantflowWeb.ConfiguredViewsLiveTest do
 
     process
     |> form("#process-record-filters",
-      record_filter: %{view: "scoped", fields: %{"request.summary" => "Alfa"}}
+      record_filter: %{fields: %{"request.summary" => "Alfa"}}
     )
     |> render_submit()
 

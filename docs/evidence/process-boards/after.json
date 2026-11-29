@@ -1,0 +1,146 @@
+{
+  "fixture": "30 accessible processes, 32 cards in one stage, 2 board tabs",
+  "desktopWidth": 1280,
+  "mobileWidth": 390,
+  "positions": {
+    "phone-light-catalog": {
+      "heading": 273,
+      "search": 395,
+      "stageSelector": null,
+      "firstCard": null,
+      "focus": "BODY",
+      "scroll": 0
+    },
+    "phone-light-board": {
+      "heading": 249,
+      "search": null,
+      "stageSelector": 499,
+      "firstCard": 740,
+      "focus": "BODY",
+      "scroll": 0
+    },
+    "phone-dark-catalog": {
+      "heading": 273,
+      "search": 395,
+      "stageSelector": null,
+      "firstCard": null,
+      "focus": "BODY",
+      "scroll": 0
+    },
+    "phone-dark-board": {
+      "heading": 249,
+      "search": null,
+      "stageSelector": 499,
+      "firstCard": 740,
+      "focus": "BODY",
+      "scroll": 0
+    },
+    "desktop-light-catalog": {
+      "heading": 196,
+      "search": 323,
+      "stageSelector": null,
+      "firstCard": null,
+      "focus": "BODY",
+      "scroll": 0
+    },
+    "desktop-light-board": {
+      "heading": 180,
+      "search": null,
+      "stageSelector": 461,
+      "firstCard": 702,
+      "focus": "BODY",
+      "scroll": 0
+    },
+    "desktop-dark-catalog": {
+      "heading": 196,
+      "search": 323,
+      "stageSelector": null,
+      "firstCard": null,
+      "focus": "BODY",
+      "scroll": 0
+    },
+    "desktop-dark-board": {
+      "heading": 180,
+      "search": null,
+      "stageSelector": 461,
+      "firstCard": 702,
+      "focus": "BODY",
+      "scroll": 0
+    }
+  },
+  "boardRead": [
+    {
+      "rows": 66,
+      "queries": 24,
+      "decoded_bytes": 11733,
+      "read_ms": 39.836
+    },
+    {
+      "rows": 66,
+      "queries": 24,
+      "decoded_bytes": 11733,
+      "read_ms": 14.053
+    },
+    {
+      "rows": 66,
+      "queries": 24,
+      "decoded_bytes": 11733,
+      "read_ms": 13.887
+    },
+    {
+      "rows": 66,
+      "queries": 24,
+      "decoded_bytes": 11733,
+      "read_ms": 13.821
+    },
+    {
+      "rows": 66,
+      "queries": 24,
+      "decoded_bytes": 11733,
+      "read_ms": 13.253
+    },
+    {
+      "rows": 66,
+      "queries": 24,
+      "decoded_bytes": 11733,
+      "read_ms": 13.096
+    },
+    {
+      "rows": 66,
+      "queries": 24,
+      "decoded_bytes": 11733,
+      "read_ms": 11.694
+    },
+    {
+      "rows": 66,
+      "queries": 24,
+      "decoded_bytes": 11733,
+      "read_ms": 15.269
+    },
+    {
+      "rows": 66,
+      "queries": 24,
+      "decoded_bytes": 11733,
+      "read_ms": 12.751
+    },
+    {
+      "rows": 66,
+      "queries": 24,
+      "decoded_bytes": 11733,
+      "read_ms": 12.692
+    }
+  ],
+  "connectedBoardMs": [
+    163,
+    150,
+    167,
+    172,
+    178,
+    166,
+    183,
+    167,
+    150,
+    150
+  ],
+  "twoObserverRefreshMs": 219
+}

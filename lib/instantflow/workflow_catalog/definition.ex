@@ -21,7 +21,8 @@ defmodule Instantflow.WorkflowCatalog.Definition do
          :ok <- Instantflow.WorkflowCatalog.Corrections.validate(definition),
          :ok <- Instantflow.WorkflowCatalog.FinanceSurfaces.validate(definition),
          :ok <- Instantflow.WorkflowCatalog.Communications.validate(definition),
-         :ok <- Instantflow.WorkflowCatalog.ParticipantPages.validate(definition) do
+         :ok <- Instantflow.WorkflowCatalog.ParticipantPages.validate(definition),
+         :ok <- Instantflow.WorkflowCatalog.CorrectionHandoffs.validate(definition) do
       :ok
     end
   rescue
@@ -199,7 +200,7 @@ defmodule Instantflow.WorkflowCatalog.Definition do
   defp valid_transition?(t) do
     props?(
       t,
-      ~w(key label from to actors required_fields require_reason kind disallow_requester finance_sensitive history_visibility actions guard department_binding finance calculation requires_calculation reset)
+      ~w(key label from to actors required_fields require_reason kind disallow_requester finance_sensitive history_visibility actions guard department_binding finance calculation requires_calculation reset handoff)
     ) and label?(t["label"]) and
       is_list(t["actors"]) and t["actors"] != [] and
       Enum.all?(
@@ -259,7 +260,7 @@ defmodule Instantflow.WorkflowCatalog.Definition do
         end) and
         Enum.all?(d["transitions"], fn t ->
           CalculationContract.spec?(t["calculation"], d) and calculation_flow?(t, d) and
-            finance_spec?(t["finance"], d) and t["from"] in stages and t["to"] in stages and
+            valid_finance?(t["finance"], d) and t["from"] in stages and t["to"] in stages and
             Enum.all?(t["actors"], &valid_actor?(&1, roles, d)) and
             (not Map.has_key?(t, "department_binding") or
                Enum.any?(
@@ -290,12 +291,14 @@ defmodule Instantflow.WorkflowCatalog.Definition do
             end)))
   end
 
-  defp finance_spec?(nil, _), do: true
+  @doc false
+  def valid_finance?(nil, _), do: true
 
-  defp finance_spec?(spec, d) do
+  def valid_finance?(spec, d) do
     fields = fields(d)
 
-    Capabilities.enabled?(d, "finance") and
+    spec["operation"] in ~w(reserve post release reverse complete) and
+      Capabilities.enabled?(d, "finance") and
       Enum.any?(d["bindings"], &(&1["type"] == "budget" and &1["key"] == spec["account_binding"])) and
       (spec["operation"] not in ~w(reserve post) or
          (get_in(fields, [spec["amount_field"], "type"]) == "money" and
@@ -323,7 +326,7 @@ defmodule Instantflow.WorkflowCatalog.Definition do
 
   @doc false
   def valid_actor?(a, roles, d) do
-    a["role"] in roles and
+    a["role"] in roles and a["scope"] in @scopes and
       (a["scope"] == "participant" or not Map.has_key?(a, "relationship")) and
       case a["scope"] do
         "participant" ->
@@ -423,7 +426,28 @@ defmodule Instantflow.WorkflowCatalog.Definition do
             "Todas as etapas devem ser alcançáveis e permitir encerramento; etapas finais só podem reabrir explicitamente."
           )
     else
-      error("Defina uma única etapa inicial e pelo menos uma etapa final.")
+      # Link each flag to an existing stage editor, including the case where
+      # no stage has been selected yet.
+      stages = d["stages"]
+
+      initial_errors =
+        if length(initial) == 1 do
+          []
+        else
+          for stage <- if(initial == [], do: Enum.take(stages, 1), else: initial),
+              do: "modelo.stages.#{stage["key"]}.initial: selecione uma única etapa inicial."
+        end
+
+      terminal_errors =
+        if terminal == [] do
+          [
+            "modelo.stages.#{List.last(stages)["key"]}.terminal: selecione pelo menos uma etapa final."
+          ]
+        else
+          []
+        end
+
+      {:error, initial_errors ++ terminal_errors}
     end
   end
 

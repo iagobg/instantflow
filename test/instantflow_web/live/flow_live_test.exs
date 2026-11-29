@@ -24,13 +24,39 @@ defmodule InstantflowWeb.FlowLiveTest do
 
     assert has_element?(flow, "#flow-version[data-version-id='#{f.version.id}']", "Versão 1")
     assert has_element?(flow, "#workflow-graph-viewport[tabindex='0']")
+    assert has_element?(flow, "#workflow-graph[role='group']")
+    assert has_element?(flow, "#graph-fit[aria-controls='workflow-graph-viewport']")
+    assert has_element?(flow, "#graph-view-map[aria-controls='workflow-graph-viewport']")
+    assert has_element?(flow, "#graph-view-stages[aria-controls='graph-stage-trail']")
+    assert has_element?(flow, "#graph-steps [data-stage='review'][data-stage-tone] button")
+    assert has_element?(flow, "#graph-zoom-in[aria-label]")
+    assert has_element?(flow, "#graph-zoom-out[aria-label]")
+    assert has_element?(flow, "#graph-nodes [data-stage='draft'][role='button'][tabindex='0']")
     assert has_element?(flow, "#flow-current-context")
     assert has_element?(flow, "#flow-back-process")
     refute has_element?(flow, "#flow-builder-link")
     refute has_element?(flow, "#publish-template")
     assert has_element?(flow, "#flow-stages [data-transition='request_correction']")
-    form(flow, "#graph-focus-form", graph: %{stage: "review"}) |> render_change()
-    assert has_element?(flow, "#graph-nodes [data-stage='review'].focused")
+    flow |> element("#graph-nodes [data-stage='review']") |> render_click()
+    assert has_element?(flow, "#graph-nodes [data-stage='review'][aria-pressed='true']")
+
+    assert has_element?(
+             flow,
+             "#graph-inspection-connections [data-transition='submit']",
+             "Origem"
+           )
+
+    assert has_element?(
+             flow,
+             "#graph-inspection-connections [data-transition='request_correction']",
+             "Destino"
+           )
+
+    flow
+    |> element("#graph-inspection-connections [data-transition='submit'] button")
+    |> render_click()
+
+    assert has_element?(flow, "#graph-nodes [data-stage='draft'].focused")
     assert has_element?(flow, "#flow-stages [data-stage='draft']")
 
     {:ok, record, _} =
@@ -69,6 +95,8 @@ defmodule InstantflowWeb.FlowLiveTest do
     flow |> form("#graph-focus-form", graph: %{stage: "review"}) |> render_change()
     assert has_element?(flow, "#graph-current-status", "Rascunho")
     assert has_element?(flow, "#graph-inspection-status", "Em análise")
+    assert has_element?(flow, "#graph-steps [data-stage='draft'] button[aria-current='step']")
+    assert has_element?(flow, "#graph-steps [data-stage='review'] button[aria-pressed='true']")
     assert has_element?(flow, "#graph-inspection-connections", "Solicitar correção")
     assert has_element?(flow, "#graph-nodes [data-stage='draft'][aria-current='step']")
     flow |> element("#graph-overview") |> render_click()
@@ -145,7 +173,14 @@ defmodule InstantflowWeb.FlowLiveTest do
     {:ok, draft} = Templates.clone(f.admin, version.id)
     {:ok, editor, _} = live(login(conn, f.admin), ~p"/o/horizonte/modelos/#{draft.id}")
     assert has_element?(editor, "#workflow-graph")
-    form(editor, "#graph-focus-form", graph: %{stage: "review"}) |> render_change()
+    editor |> element("#graph-steps [data-stage='draft'] button") |> render_click()
+    assert has_element?(editor, "#graph-inspection-status", label)
+    assert has_element?(editor, "#graph-nodes [data-stage='draft'][aria-label]", label)
+
+    editor
+    |> element("#graph-inspection-connections [data-transition='submit'] button")
+    |> render_click()
+
     assert has_element?(editor, "#graph-nodes [data-stage='review'].focused")
   end
 end

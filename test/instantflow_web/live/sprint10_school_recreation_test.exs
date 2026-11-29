@@ -28,14 +28,21 @@ defmodule InstantflowWeb.Sprint10SchoolRecreationTest do
     other = BuilderFixtures.invite_external(admin, "family-#{Ecto.UUID.generate()}@example.test")
     d = Copy.definition("enrollment")
 
+    roles = %{
+      "guardian" => ["external"],
+      "admissions" => ["admissions"],
+      "academic" => ["head"],
+      "finance" => ["finance"],
+      "it" => ["it"]
+    }
+
     v =
-      install(admin, d, %{
-        "guardian" => ["external"],
-        "admissions" => ["admissions"],
-        "academic" => ["head"],
-        "finance" => ["finance"],
-        "it" => ["it"]
-      })
+      install(admin, d, roles,
+        rules: [
+          "access-copy_application-copy_guardian-participant-copy_family",
+          "transitions-root-copy_correct"
+        ]
+      )
 
     id = create(admission, v)
     link(admission, family, id, Copy.key("family"))
@@ -75,6 +82,15 @@ defmodule InstantflowWeb.Sprint10SchoolRecreationTest do
 
     portal |> form("#actions-copy_submit") |> render_submit()
     transition(admission, v, id, "correct", "Corrija o documento sintético")
+
+    assert {:error, :not_found} =
+             Instantflow.WorkflowRuntime.ParticipantPages.get(
+               other,
+               v.workflow_id,
+               Copy.key("family_portal"),
+               id
+             )
+
     send(portal.pid, :reconcile)
     assert has_element?(portal, "#actions-copy_resubmit")
     portal |> form("#actions-copy_resubmit") |> render_submit()
@@ -100,6 +116,8 @@ defmodule InstantflowWeb.Sprint10SchoolRecreationTest do
     refute has_element?(it_page, "#sections", "DEPOSIT-PRIVATE")
     {:ok, it_data} = WorkflowRuntime.get(it, id)
     [failed] = Enum.filter(it_data.deliveries, &(&1.kind == "simulate_provisioning"))
+
+    it_page |> element("#review-#{Copy.key("finish")}") |> render_click()
 
     it_page
     |> form("#transition-form", action: %{reason: ""})
@@ -152,13 +170,21 @@ defmodule InstantflowWeb.Sprint10SchoolRecreationTest do
     family =
       BuilderFixtures.invite_external(admin, "contact-#{Ecto.UUID.generate()}@example.test")
 
+    roles = %{
+      "teacher" => ["teacher"],
+      "dean" => ["dean"],
+      "counselor" => ["counselor"],
+      "recipient" => ["external"]
+    }
+
     v =
-      install(admin, Copy.definition("incident"), %{
-        "teacher" => ["teacher"],
-        "dean" => ["dean"],
-        "counselor" => ["counselor"],
-        "recipient" => ["external"]
-      })
+      install(admin, Copy.definition("incident"), roles,
+        rules: [
+          "sections-root-copy_support",
+          "access-copy_support-copy_counselor-assigned_user",
+          "transitions-root-copy_triage"
+        ]
+      )
 
     id = create(teacher, v)
 
@@ -182,6 +208,7 @@ defmodule InstantflowWeb.Sprint10SchoolRecreationTest do
     save(dean, v, id, "discipline", %{"triage" => "Revisão"})
     transition(dean, v, id, "triage")
     save(counselor, v, id, "support", %{"notes" => "CONFIDENTIAL-SUPPORT"})
+    refute has_element?(dean_page, "#section-heading-copy_support")
     save(dean, v, id, "discipline", %{"resolution" => "Resolução registrada"})
 
     save(dean, v, id, "communication", %{
@@ -253,7 +280,14 @@ defmodule InstantflowWeb.Sprint10SchoolRecreationTest do
             "safety" => ["dean"],
             "reverser" => ["finance_reverser"]
           },
-          account.id
+          account: account.id,
+          rules: [
+            "transitions-root-copy_reserve",
+            if(name == "field_trip",
+              do: "access-copy_safety-copy_safety-workflow_department",
+              else: "transitions-root-copy_reverse_complete"
+            )
+          ]
         )
 
       id = create(requester, v)
@@ -279,6 +313,19 @@ defmodule InstantflowWeb.Sprint10SchoolRecreationTest do
       save(requester, v, id, "request", values)
       transition(requester, v, id, "submit")
       transition(head, v, id, "academic_approve")
+
+      other_department =
+        Repo.insert!(%Identity.Department{
+          organization_id: admin.organization_id,
+          name: "Outra unidade"
+        })
+
+      # Operações can read this ticket and holds the finance role at a different unit.
+      {:ok, _} = Access.grant(admin, operations.id, other_department.id, "finance")
+
+      assert {:error, :forbidden} =
+               Instantflow.WorkflowFixtures.transition(operations, id, Copy.key("reserve"))
+
       transition(finance, v, id, "reserve")
       transition(operations, v, id, "revise_purchase", "Renovar revisão explícita")
       assert_stage(requester, id, "draft")
@@ -297,6 +344,11 @@ defmodule InstantflowWeb.Sprint10SchoolRecreationTest do
         save(operations, v, id, "delivery", %{"received" => "4"})
         transition(operations, v, id, "finish")
       else
+        {:ok, _} = Access.grant(admin, operations.id, other_department.id, "dean")
+
+        assert {:error, :forbidden} =
+                 Instantflow.WorkflowFixtures.transition(operations, id, Copy.key("approve"))
+
         save(safety, v, id, "safety", %{"confirmed" => "true"})
         transition(safety, v, id, "approve")
       end
@@ -306,7 +358,7 @@ defmodule InstantflowWeb.Sprint10SchoolRecreationTest do
       {:ok, dashboard, _} =
         live(login(build_conn(), finance), ~p"/o/horizonte/processos/#{v.workflow_id}")
 
-      assert has_element?(dashboard, "#process-finance-summary", "4000")
+      assert has_element?(dashboard, "#process-finance-summary dd", "R$ 40,00")
       assert has_element?(dashboard, "#open-process-record-#{id}")
     end
   end
@@ -317,9 +369,25 @@ defmodule InstantflowWeb.Sprint10SchoolRecreationTest do
     Identity.scope(member.user_id, member.organization_id)
   end
 
-  defp install(admin, d, roles, account \\ nil) do
+  defp install(admin, d, roles, opts) do
     {:ok, draft} = Templates.import(admin, Interchange.encode(d))
     {:ok, editor, _} = live(login(build_conn(), admin), ~p"/o/horizonte/modelos/#{draft.id}")
+
+    for row <- Keyword.fetch!(opts, :rules) do
+      editor |> element("#edit-#{row}") |> render_click()
+
+      [selected] =
+        editor
+        |> element("#edit-#{row}")
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("button")
+        |> LazyHTML.attribute("phx-value-key")
+
+      editor |> form("#template-item-form") |> render_submit()
+      assert has_element?(editor, "#item-properties .editor-item-meta", selected)
+      refute has_element?(editor, "#flash-error")
+    end
 
     departments =
       for b <- d["bindings"],
@@ -334,8 +402,8 @@ defmodule InstantflowWeb.Sprint10SchoolRecreationTest do
     }
 
     mapping =
-      if account,
-        do: Map.put(mapping, "budgets", %{Copy.key("shared_budget") => account}),
+      if opts[:account],
+        do: Map.put(mapping, "budgets", %{Copy.key("shared_budget") => opts[:account]}),
         else: mapping
 
     editor |> form("#template-mappings", mapping: mapping) |> render_submit()
@@ -377,16 +445,29 @@ defmodule InstantflowWeb.Sprint10SchoolRecreationTest do
     |> render_submit()
 
     refute has_element?(page, "#flash-error")
+    close_record(page)
   end
 
   defp transition(actor, v, id, edge, reason \\ "") do
     page = record(actor, v, id)
+
+    page |> element("#review-#{Copy.key(edge)}") |> render_click()
 
     page
     |> form("#transition-form", action: %{reason: reason})
     |> render_submit(%{"transition" => Copy.key(edge)})
 
     refute has_element?(page, "#flash-error")
+    close_record(page)
+  end
+
+  # These helpers perform a single browser action. Keeping every helper's view
+  # subscribed creates an accidental growing fan-out on one sandbox connection.
+  # Views explicitly opened by the scenarios remain connected for their assertions.
+  defp close_record(page) do
+    ref = Process.monitor(page.pid)
+    GenServer.stop(page.pid, :normal)
+    assert_receive {:DOWN, ^ref, :process, _, :normal}
   end
 
   defp link(actor, member, id, relationship) do

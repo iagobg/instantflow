@@ -1,42 +1,40 @@
-# Identidade Visual — InstantFlow
+# InstantFlow visual identity
 
-[Design index](../index.md)
+This kit contains the design tokens, logo assets and a sample screen for product screenshots. [Design index](../index.md)
 
-Guia de identidade visual, tokens de design, logotipos e página de exemplo para capturas de tela.
+## Visual principles
 
-## Princípios visuais
+1. **Clarity.** School staff work with dense screens. Reserve the brand violet, *Violeta Fluxo*, for the primary action, the active stage and keyboard focus.
+2. **Light and dark themes.** Both themes have verified contrast.
+   - The light theme uses a white background (`#FFFFFF`), subtle surfaces (`#FAFAFC` and `#F5F5F8`) and a Violet 700 accent (`#6128CC`) with 7.82:1 contrast against white.
+   - The dark theme uses a graphite background (`#1B1B1F`), raised cards (`#232328` and `#2B2B31`) and Violet 600 primary buttons (`#7438E4`). Accent text and icons (`#B394FF`) have 7.03:1 contrast on the page and 6.40:1 on cards.
+3. **Status indicators.** Pair each status icon with a Brazilian Portuguese label. The combination must remain legible in grayscale.
+4. **Simulations and confidentiality.** Use the dashed teal marker (`--if-sim`, `#0E7068` / `#4FD1C1`) for simulated payments, notifications and account creation. Use the plum marker (`--if-restricted`, `#8A2C6B` / `#EE8FCB`) with a lock icon for restricted sections such as student counseling notes.
+5. **Real-time feedback.** Keep editing notices such as “Ana está editando” discreet and advisory. When someone else updates a request, show “Esta solicitação foi atualizada”, preserve the local draft and keep the active item in place.
 
-1. **Clareza antes de decoração**: densidade de ferramenta de trabalho escolar; o roxo (`Violeta Fluxo`) marca ação primária, etapa ativa e foco de teclado.
-2. **Temas claro e escuro com contraste verificado**:
-   - **Modo claro**: fundo branco (`#FFFFFF`), superfícies sutis (`#FAFAFC` / `#F5F5F8`) e acento principal `Violeta 700` (`#6128CC`, contraste `7,82:1` com branco).
-   - **Modo escuro**: fundo cinza-grafite (`#1B1B1F`), cartões elevados (`#232328` / `#2B2B31`), botão primário `Violeta 600` (`#7438E4`) e texto/ícones de acento `#B394FF` (contraste `7,03:1` no fundo da página e `6,40:1` sobre cartões).
-3. **Estado nunca só por cor**: todo selo de status combina ícone + rótulo em PT-BR e funciona em escala de cinza.
-4. **Simulação e sigilo explícitos**:
-   - Capacidades simuladas (pagamento, notificação, criação de acesso) usam o marcador tracejado verde-azulado (`--if-sim`, `#0E7068` / `#4FD1C1`).
-   - Seções restritas (notas da orientação educacional) usam o marcador ameixa (`--if-restricted`, `#8A2C6B` / `#EE8FCB`) com ícone de cadeado.
-5. **Tempo real com calma**: presença (`Ana está editando`) é discreta e consultiva; atualizações concorrentes exibem aviso claro (`Esta solicitação foi atualizada`) preservando rascunhos sem sobrescrever nem reordenar silenciosamente o item ativo.
+## Kit contents
 
-## Estrutura de arquivos
-
-| Arquivo | Finalidade |
+| File | Purpose |
 |---|---|
-| [`tokens.css`](tokens.css) | Fonte única de verdade em CSS custom properties (`--if-*`) para cores, tipografia, espaçamento, raios, sombras e movimento nos temas claro e escuro |
-| [`tailwind-theme.css`](tailwind-theme.css) | Mapeamento proposto para Tailwind v4 / daisyUI 5 (Phoenix 1.8) |
-| [`components.css`](components.css) | Estilos de referência para botões, selos, alertas, campos, tabela, Kanban, medidor de orçamento e gaveta de detalhes |
-| [`brand-sheet.html`](brand-sheet.html) | Prancha completa da identidade visual (logotipo, paleta, tipografia, componentes e voz em PT-BR) |
-| [`examples/painel-passeios.html`](examples/painel-passeios.html) | Página de exemplo não funcional (*Aprovação de passeios*) pronta para capturas de tela (`?theme=light`, `?theme=dark`, `?drawer=closed`) |
-| [`logo/`](logo/) | Logotipo principal, versão empilhada e símbolos da marca em SVG (textos convertidos em curvas para independência de fonte) |
-| [`screenshots/`](screenshots/) | Capturas PNG renderizadas em modo claro e escuro |
+| [tokens.css](tokens.css) | CSS custom properties (`--if-*`) that define colors, type, spacing, corner radii, shadows and motion for both themes |
+| [tailwind-theme.css](tailwind-theme.css) | Proposed token mapping for Tailwind v4 and daisyUI 5 in Phoenix 1.8 |
+| [components.css](components.css) | Reference styles for buttons, badges, alerts, fields, tables, Kanban boards, budget meters and detail drawers |
+| [brand-sheet.html](brand-sheet.html) | Logo, palette, typography, components and Brazilian Portuguese interface copy |
+| [Field trip example](examples/painel-passeios.html) | Static *Aprovação de passeios* screen for screenshots. It supports the query parameters `?theme=light`, `?theme=dark` and `?drawer=closed`. |
+| [Logo assets](logo/) | Primary and stacked wordmarks and brand symbols in SVG. Lettering is outlined so rendering does not require a font. |
+| [Screenshots](screenshots/) | PNG previews in light and dark themes |
 
-## Logotipo e símbolos (`logo/`)
+## Logos and symbols
 
-Na assinatura **InstantFlow**, a haste vertical do **`i`** desce sob `nstant`, sobe em curva entre as duas palavras e atravessa o centro geométrico de `flow` como uma seta contínua (com recorte em máscara transparente, adaptando-se a qualquer superfície). O ícone quadrado (`mark`) e o glifo sintetizam esse mesmo movimento em curva em “S” do `i` em direção à seta:
+In the **InstantFlow** wordmark, the stem of the **i** runs underneath *nstant*, curves up between the words and passes through the center of *flow* as a continuous arrow. A transparent cutout lets the background show through. The square mark and standalone glyph use the same S-shaped curve from the *i* to the arrow.
 
-- [`instantflow-logo-light.svg`](logo/instantflow-logo-light.svg) — assinatura horizontal para modo claro (`instant` em `#1C1B22`, `flow` e seta em `#6128CC`)
-- [`instantflow-logo-dark.svg`](logo/instantflow-logo-dark.svg) — assinatura horizontal para modo escuro (`instant` em `#EDEDF2`, `flow` e seta em `#A37CFA`)
-- [`instantflow-logo-on-accent.svg`](logo/instantflow-logo-on-accent.svg) — assinatura horizontal para aplicação sobre fundos violeta (`instant` em `#FFFFFF`, `flow` e seta em `#D9C9FF`)
-- [`instantflow-logo-stacked-light.svg`](logo/instantflow-logo-stacked-light.svg) · [`instantflow-logo-stacked-dark.svg`](logo/instantflow-logo-stacked-dark.svg) — assinatura vertical empilhada (ícone + logotipo) para telas de entrada e apresentação
-- [`instantflow-mark.svg`](logo/instantflow-mark.svg) — ícone quadrado principal em gradiente violeta (`#8A57F2 → #5021A6`)
-- [`instantflow-mark-mono.svg`](logo/instantflow-mark-mono.svg) — ícone monocromático vazado (`currentColor`)
-- [`instantflow-glyph-white.svg`](logo/instantflow-glyph-white.svg) — glifo branco isolado para aplicação sobre fundos coloridos
-- [`favicon.svg`](logo/favicon.svg) — favicon vetorial da aplicação
+| Asset | Use |
+|---|---|
+| [Light wordmark](logo/instantflow-logo-light.svg) | Horizontal logo for light surfaces. *instant* uses `#1C1B22`. *flow* and the arrow use `#6128CC`. |
+| [Dark wordmark](logo/instantflow-logo-dark.svg) | Horizontal logo for dark surfaces. *instant* uses `#EDEDF2`. *flow* and the arrow use `#A37CFA`. |
+| [Wordmark on accent](logo/instantflow-logo-on-accent.svg) | Horizontal logo for violet backgrounds. *instant* uses `#FFFFFF`. *flow* and the arrow use `#D9C9FF`. |
+| [Light stacked logo](logo/instantflow-logo-stacked-light.svg) · [Dark stacked logo](logo/instantflow-logo-stacked-dark.svg) | Vertical arrangement of icon and wordmark for sign-in and presentation screens |
+| [Square mark](logo/instantflow-mark.svg) | Primary icon with a violet gradient from `#8A57F2` to `#5021A6` |
+| [Monochrome mark](logo/instantflow-mark-mono.svg) | Single-color mark with a cutout, using `currentColor` |
+| [White glyph](logo/instantflow-glyph-white.svg) | Standalone white glyph for colored backgrounds |
+| [Favicon](logo/favicon.svg) | Vector application favicon |

@@ -85,3 +85,30 @@ The common path no longer selects school/restaurant behavior by example keys.
 Closed capability registries, one authoritative transaction and server-side
 current authorization remain architectural constraints. Dynamic plugins, arbitrary
 template code and customer launch readiness are outside this acceptance.
+
+## Visual builder extensions reviewed on 2026-11-22
+
+The school examples exercise combinations of reusable rules. The strongest case for sharing code is the reservation in purchasing and field trips. Both use the same budget effect and local account mapping. Purchasing posts its expense when the order is confirmed. A field trip posts at final safety approval, after an affirmative answer. The process definition chooses the transition, authorized role and condition for each effect.
+
+| Extension | Reusable parts | How they fit together |
+| --- | --- | --- |
+| Enrollment correction | `HandoffAuthoring` and `HandoffPanel` | One editor configures the outgoing and return transitions, verified participant relationship, shared sections and participant page. Keeping the edit atomic prevents the two directions from diverging. |
+| Purchasing | `BudgetAuthoring` and `BudgetAuthoringComponents` | A transition can reserve, post, release, check receipt or reverse using a symbolic budget mapped to a local account. The ledger enforces balances, separation of duties and transaction integrity. |
+| Incident follow-up | `AssignmentAuthoring` and `DocumentAuthoring`, each with its own form component | A section can restrict its notes to its named assignee. A document field can independently select that section’s assignee as its reviewer. The two rules can also be used separately. |
+| Field trips | `ViewAuthoring`, `GuardAuthoring` and the purchasing budget editor | A calendar projects authorized ticket data. An approval condition compares a typed field. The final transition combines a safety role, an affirmative answer and posting the reservation. |
+
+The shared editor still owns draft selection, pending changes, conflicts and publication. Each feature editor reads and writes its part of the portable definition. Runtime authorization and execution stay in their existing owners. Adding a process with a different combination of these features requires configuration through the builder.
+
+### Shared role and department selectors
+
+`ActorSelectors` builds choices from the process’s declared roles and department bindings. Assignment, section access and approval editors use `ActorSelectorComponents` to present those choices. A fixed department follows its published binding. An assigned department follows the ticket as it moves. The approving person must hold the selected role in the applicable department.
+
+| Editor | What the selection controls |
+| --- | --- |
+| Assignment | Which role can appoint a person, and which role and department make someone eligible for appointment. Reading the section depends on its access rules. |
+| Section access | Who can read, and at which stages they can edit. A participant rule selects a verified relationship. A named-assignee rule selects the section that records the appointment. |
+| Approval | Who can take a transition. The destination department is a separate routing choice. The editor displays and preserves existing participant and named-assignee approval rules when department permissions are edited. |
+
+In the school rehearsal, all four workflows retained their access rules after an administrator saved and republished them through the selectors. A second field trip publication moved final approval to the safety role in Coordenação. Direção still recorded the safety evidence. The Coordenação approver could act only after an affirmative confirmation, and had read-only access to that evidence. Approval posted the reserved amount once.
+
+Discoverability remains an opportunity in the admin interface. Today the admin assembles the pieces across sections, transitions and views. A guided setup that reuses those editors could reduce navigation for frequently repeated combinations. Observation of an unaided administrator would establish which steps need guidance.

@@ -4,7 +4,7 @@ defmodule Instantflow.WorkflowCatalog.Bindings do
 
   Published mappings are immutable snapshots. Memberships, grants, relationship
   verification and suspension remain live and must be checked by each command.
-  This module validates ownership only; it never grants access.
+  This module checks local mappings and correction-role separation. It never grants access.
   """
   import Ecto.Query
   alias Instantflow.Repo
@@ -30,6 +30,7 @@ defmodule Instantflow.WorkflowCatalog.Bindings do
         is_list(list) and list != [] and Enum.uniq(list) == list and
           Enum.all?(list, &(&1 in Instantflow.Access.binding_roles()))
       end) ++
+      handoff_errors(d, roles, mode) ++
       group_errors(departments, keys(d, "department"), mode, "departments", fn id ->
         is_integer(id) and
           Repo.exists?(
@@ -47,6 +48,24 @@ defmodule Instantflow.WorkflowCatalog.Bindings do
   end
 
   def errors(_, _, _, _), do: ["mapeamentos: informe os grupos roles e departments."]
+
+  defp handoff_errors(_, _, :partial), do: []
+
+  defp handoff_errors(d, roles, :complete) do
+    staff_roles = d["creation"]["roles"] ++ (get_in(d, ["interface", "access", "view"]) || [])
+
+    for edge <- d["transitions"],
+        handoff = edge["handoff"],
+        back = Enum.find(d["transitions"], &(&1["key"] == handoff["resubmit"])),
+        staff = staff_roles ++ Enum.map(edge["actors"], & &1["role"]),
+        actor <- back["actors"],
+        key = actor["role"],
+        local <- List.wrap(roles[key]),
+        Enum.any?(staff, &(local in List.wrap(roles[&1]))),
+        uniq: true do
+      "mapeamentos.roles.#{key}: selecione para a família um papel local diferente dos papéis de criação e da equipe."
+    end
+  end
 
   defp keys(d, type), do: for(b <- d["bindings"], b["type"] == type, do: b["key"])
 

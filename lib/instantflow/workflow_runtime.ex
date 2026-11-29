@@ -1,11 +1,13 @@
 defmodule Instantflow.WorkflowRuntime do
   @moduledoc "Transactional guarded commands. Lock order: actor user, membership, workflow (create) or ticket, sections, receipt/outbox."
   import Ecto.Query
-  alias Instantflow.{Identity, Repo, Tenant}
+  alias Instantflow.{Repo, Tenant}
   alias Instantflow.WorkflowCatalog.{Capabilities, Definition, Version, Workflow}
 
   alias Instantflow.WorkflowRuntime.{
+    AccessFacts,
     Event,
+    FamilyCorrections,
     Guards,
     Policy,
     Receipt,
@@ -26,7 +28,7 @@ defmodule Instantflow.WorkflowRuntime do
 
       result =
         transaction.(actor, fn actor ->
-          actor = Identity.lock_scope!(actor)
+          # Tenant supplies current grants and holds the user/membership locks.
           digest = :crypto.hash(:sha256, :erlang.term_to_binary(command, [:deterministic]))
 
           receipt =
@@ -81,90 +83,165 @@ defmodule Instantflow.WorkflowRuntime do
 
   def command(_, _, _), do: {:error, :invalid_command}
 
-  def get(actor, id), do: Tenant.read(actor, &get_scoped(&1, id), {:error, :not_found})
+  @doc "Check an uncertain board transition without executing it again."
+  def board_receipt(actor, ticket_id, key) do
+    with {:ok, id} when is_integer(id) and id > 0 and id <= 9_223_372_036_854_775_807 <-
+           Ecto.Type.cast(:id, ticket_id),
+         {:ok, token} <- Ecto.UUID.cast(key) do
+      Tenant.read(
+        actor,
+        fn scope ->
+          with %Receipt{} <-
+                 Repo.get_by(Receipt,
+                   organization_id: scope.organization_id,
+                   actor_id: scope.user_id,
+                   ticket_id: id,
+                   key: token,
+                   operation: "transition"
+                 ),
+               %Ticket{} = ticket <- Repo.get(Ticket, id),
+               %Version{} = version <- Repo.get(Version, ticket.workflow_version_id),
+               true <- command_access?(scope, ticket, version) do
+            :confirmed
+          else
+            _ -> :unknown
+          end
+        end,
+        :unknown
+      )
+    else
+      _ -> :unknown
+    end
+  end
 
-  defp get_scoped(actor, id) do
-    with scope when not is_nil(scope) <- Identity.scope(actor.user_id, actor.organization_id),
-         %Ticket{} = ticket <- Repo.get(Ticket, id),
+  def get(actor, id, options \\ []),
+    do: Tenant.read(actor, &get_scoped(&1, id, options), {:error, :not_found})
+
+  # Private to the enclosing Tenant.read callback; never use a caller's cached scope here.
+  defp get_scoped(scope, id, options) do
+    with %Ticket{} = ticket <- Repo.get(Ticket, id),
          %Version{} = version <- Repo.get(Version, ticket.workflow_version_id),
-         true <- Policy.discover?(scope, ticket, version) do
-      sections = Repo.all(from s in Section, where: s.ticket_id == ^ticket.id, order_by: s.key)
-
-      readable =
-        Enum.filter(
-          version.definition["sections"],
-          &Policy.section?(scope, ticket, version, &1, :read)
-        )
-
-      keys = Enum.map(readable, & &1["key"])
-
-      events =
-        Repo.all(from e in Event, where: e.ticket_id == ^id, order_by: [desc: e.revision])
-        |> Enum.filter(&Policy.history?(scope, ticket, version, &1))
-
-      event_ids = Enum.map(events, & &1.id)
-
-      directory =
-        Instantflow.Participants.Directory.project(scope, ticket, version, sections, readable)
-
-      projected_definition =
-        version.definition
-        |> Map.take(~w(name stages transitions))
-        |> Map.put(
-          "sections",
-          Enum.map(readable, &Map.take(&1, ~w(key label classification fields)))
-        )
-        |> Map.update!("transitions", fn edges ->
-          Enum.filter(edges, fn edge ->
-            Policy.history?(scope, ticket, version, %{operation: edge["key"]})
-          end)
-          |> Enum.map(&Map.take(&1, ~w(key label from to kind)))
-        end)
-
-      archived? = Instantflow.WorkflowCatalog.Retirement.retired?(version.id)
-
-      {:ok,
-       %{
-         archived?: archived?,
-         ticket: ticket,
-         version: %{version | definition: projected_definition, bindings: %{}},
-         sections: Enum.filter(sections, &(&1.key in keys)),
-         reference_options: directory.options,
-         reference_labels: directory.labels,
-         section_definitions:
-           Enum.map(readable, &Map.take(&1, ~w(key label classification fields))),
-         assignments:
-           if(archived?,
-             do: [],
-             else: Instantflow.Collaboration.Assignments.controls(scope, ticket, version)
-           ),
-         can_retry: not archived? and Policy.retry?(scope, ticket, version),
-         editable:
-           Enum.filter(
-             readable,
-             &(not archived? and Policy.section?(scope, ticket, version, &1, :edit))
-           )
-           |> Enum.map(& &1["key"]),
-         transitions:
-           Enum.filter(
-             version.definition["transitions"],
-             &(not archived? and Policy.transition?(scope, ticket, version, &1))
-           )
-           |> Enum.map(&Map.take(&1, ~w(key label require_reason kind))),
-         calculations: Instantflow.Calculations.statuses(scope, ticket, version),
-         events: events,
-         deliveries:
-           Repo.all(
-             from m in Message,
-               where:
-                 m.ticket_id == ^id and m.kind != "refresh" and m.event_id in ^event_ids and
-                   m.payload == ^%{},
-               order_by: m.id
-           )
-       }}
+         facts <- Map.fetch!(AccessFacts.load([scope], ticket, version), scope.id),
+         true <- Policy.discover?(scope, ticket, version, facts) do
+      project(scope, ticket, version, options, facts)
     else
       _ -> {:error, :not_found}
     end
+  end
+
+  @doc false
+  def get_in_context(context, id, options \\ []) do
+    scope = Tenant.context_scope!(context)
+    {ticket, version} = Instantflow.WorkflowRuntime.RecordRead.fetch!(context, id)
+
+    project(
+      scope,
+      ticket,
+      version,
+      options,
+      Instantflow.WorkflowRuntime.RecordRead.facts!(context, id)
+    )
+  end
+
+  defp project(scope, ticket, version, options, facts) do
+    sections = Repo.all(from s in Section, where: s.ticket_id == ^ticket.id, order_by: s.key)
+
+    readable =
+      Enum.filter(
+        version.definition["sections"],
+        &Policy.section?(scope, ticket, version, &1, :read, facts)
+      )
+
+    keys = Enum.map(readable, & &1["key"])
+
+    readable_fields =
+      for section <- readable,
+          field <- section["fields"],
+          into: MapSet.new(),
+          do: section["key"] <> "." <> field["key"]
+
+    pages = Instantflow.WorkflowRuntime.History.pages(scope, ticket, version, options, facts)
+
+    directory =
+      Instantflow.Participants.Directory.project(
+        scope,
+        ticket,
+        version,
+        sections,
+        readable,
+        Keyword.get(options, :directory_queries, %{}),
+        facts
+      )
+
+    projected_definition =
+      version.definition
+      |> Map.take(~w(name stages transitions))
+      |> Map.put(
+        "sections",
+        Enum.map(readable, &Map.take(&1, ~w(key label classification fields)))
+      )
+      |> Map.update!("transitions", fn edges ->
+        Enum.filter(edges, fn edge ->
+          Policy.history?(scope, ticket, version, %{operation: edge["key"]}, facts)
+        end)
+        |> Enum.map(&Map.take(&1, ~w(key label from to kind)))
+      end)
+
+    archived? = Instantflow.WorkflowCatalog.Retirement.retired?(version.id)
+
+    {:ok,
+     %{
+       authorization: Instantflow.Access.fingerprint(scope),
+       archived?: archived?,
+       ticket: ticket,
+       version: %{version | definition: projected_definition, bindings: %{}},
+       sections: Enum.filter(sections, &(&1.key in keys)),
+       reference_options: directory.options,
+       reference_labels: directory.labels,
+       section_definitions:
+         Enum.map(readable, &Map.take(&1, ~w(key label classification fields))),
+       assignments:
+         if(archived?,
+           do: [],
+           else:
+             Instantflow.Collaboration.Assignments.controls(
+               scope,
+               ticket,
+               version,
+               Keyword.get(options, :assignment_query, ""),
+               facts
+             )
+         ),
+       can_retry: not archived? and Policy.retry?(scope, ticket, version, facts),
+       editable:
+         Enum.filter(
+           readable,
+           &(not archived? and Policy.section?(scope, ticket, version, &1, :edit, facts))
+         )
+         |> Enum.map(& &1["key"]),
+       transitions:
+         Enum.filter(
+           version.definition["transitions"],
+           &(not archived? and Policy.transition?(scope, ticket, version, &1, facts))
+         )
+         |> Enum.map(fn edge ->
+           amount = get_in(edge, ["finance", "amount_field"])
+
+           Map.take(edge, ~w(key label require_reason kind))
+           |> Map.put("resets_work", not is_nil(edge["reset"]))
+           |> Map.put("amount_field", if(MapSet.member?(readable_fields, amount), do: amount))
+           |> Map.put(
+             "required_fields",
+             Enum.filter(edge["required_fields"] || [], &MapSet.member?(readable_fields, &1))
+           )
+           |> Map.put("family_instruction", FamilyCorrections.requested?(version, edge))
+         end),
+       calculations: Instantflow.Calculations.statuses(scope, ticket, version, facts),
+       events: pages.history.rows,
+       history_next_cursor: pages.history.next_cursor,
+       deliveries: pages.deliveries.rows,
+       deliveries_next_cursor: pages.deliveries.next_cursor
+     }}
   end
 
   defdelegate search(actor, filters \\ %{}), to: Instantflow.WorkflowRuntime.Projections
@@ -172,27 +249,8 @@ defmodule Instantflow.WorkflowRuntime do
   def list_topic(scope),
     do: "organization:#{scope.organization_id}:user:#{scope.user_id}:requests"
 
-  # Called by the tenant-bound outbox. Only authorized recipients get an invalidation,
-  # without record IDs or payloads; each recipient independently reauthorizes its query.
-  def invalidate_lists(organization_id, ticket_id) do
-    ticket = Repo.get(Ticket, ticket_id)
-    version = ticket && Repo.get(Version, ticket.workflow_version_id)
-
-    if version do
-      Instantflow.Finance.broadcast(organization_id)
-
-      Repo.all(
-        from m in Instantflow.Identity.Membership,
-          where: m.organization_id == ^organization_id and m.active
-      )
-      |> Enum.each(fn member ->
-        scope = Instantflow.Access.load(member)
-
-        if Policy.discover?(scope, ticket, version),
-          do: Phoenix.PubSub.broadcast(Instantflow.PubSub, list_topic(scope), :requests_changed)
-      end)
-    end
-  end
+  defdelegate invalidate_lists(organization_id, ticket_ids),
+    to: Instantflow.WorkflowRuntime.Notifications
 
   defp apply_command(actor, %{"operation" => "create"} = command, origin) do
     workflow =
@@ -214,6 +272,10 @@ defmodule Instantflow.WorkflowRuntime do
 
     unless version && Policy.create?(actor, version),
       do: Repo.rollback(:forbidden)
+
+    if Map.has_key?(command, "expected_version_id") and
+         version.id != command["expected_version_id"],
+       do: Repo.rollback(:publication_changed)
 
     Instantflow.WorkflowCatalog.Retirement.require_active!(version.id)
 
@@ -359,6 +421,8 @@ defmodule Instantflow.WorkflowRuntime do
     if transition["require_reason"] and not Definition.present?(reason),
       do: Repo.rollback(:reason_required)
 
+    family_details = FamilyCorrections.details!(version, transition, c["family_instruction"])
+
     values =
       for s <- sections, {key, value} <- s.values, into: %{}, do: {s.key <> "." <> key, value}
 
@@ -440,7 +504,7 @@ defmodule Instantflow.WorkflowRuntime do
       ticket.stage,
       reason,
       transition["actions"],
-      reset_details
+      Map.merge(reset_details, family_details)
     )
 
     updated
@@ -500,13 +564,13 @@ defmodule Instantflow.WorkflowRuntime do
     allowed =
       case c["operation"] do
         "create" ->
-          ~w(operation key workflow_id)
+          ~w(operation key workflow_id expected_version_id)
 
         "save_section" ->
           ~w(operation key ticket_id section values expected_stage_revision expected_section_revision)
 
         "transition" ->
-          ~w(operation key ticket_id transition expected_revision section_revisions reason)
+          ~w(operation key ticket_id transition expected_revision section_revisions reason family_instruction)
 
         "assign" ->
           ~w(operation key ticket_id section membership_id expected_revision reason)
@@ -515,7 +579,7 @@ defmodule Instantflow.WorkflowRuntime do
           []
       end
 
-    required = allowed -- ["reason"]
+    required = allowed -- ["reason", "expected_version_id", "family_instruction"]
 
     valid =
       allowed != [] and Enum.all?(Map.keys(c), &(&1 in allowed)) and
@@ -525,8 +589,8 @@ defmodule Instantflow.WorkflowRuntime do
         is_binary(c["key"]) and byte_size(c["key"]) in 1..128 and
         Enum.all?(
           Enum.filter(
-            required,
-            &(&1 in ~w(workflow_id ticket_id expected_stage_revision expected_section_revision expected_revision))
+            Map.keys(c),
+            &(&1 in ~w(workflow_id ticket_id expected_version_id expected_stage_revision expected_section_revision expected_revision))
           ),
           &(is_integer(c[&1]) and c[&1] > 0 and c[&1] < 9_223_372_036_854_775_807)
         )

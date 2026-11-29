@@ -233,6 +233,41 @@ defmodule InstantflowWeb.ProcessesLiveTest do
     assert path =~ ~r"/o/horizonte/processos/#{version.workflow_id}/registros/[0-9]+"
   end
 
+  test "an operational workspace links to its authorized record board and keeps its service landing page",
+       %{conn: conn} do
+    f = operations_fixture()
+    visit = open_visit(f)
+    session = Instantflow.Repo.get!(Instantflow.Operations.Session, visit)
+    conn = login(conn, f.actor)
+    path = ~p"/o/horizonte/processos/#{session.workflow_id}"
+    {:ok, service, _} = live(conn, path)
+    assert has_element?(service, "#open-visit-form")
+    refute has_element?(service, "#process-records-block")
+    service |> element("#process-page-process-board") |> render_click()
+    assert has_element?(service, "#stage-board-columns #open-process-record-#{session.ticket_id}")
+    refute has_element?(service, "#create-process-record")
+    refute has_element?(service, "#open-visit-form")
+
+    old = Instantflow.WorkflowCatalog.Workspaces.get(f.actor, session.workflow_id)
+    bindings = put_in(old.bindings, ["roles", "operator"], ["staff"])
+    {:ok, _} = Instantflow.WorkflowCatalog.publish(f.actor, old.definition, bindings, old.number)
+    assert Instantflow.WorkflowCatalog.Workspaces.get(f.actor, session.workflow_id) == nil
+    {:ok, historical, _} = live(conn, path <> "/p/process-board")
+
+    assert has_element?(
+             historical,
+             "#board-version[data-version-id='#{old.id}']",
+             "Publicação anterior"
+           )
+
+    assert has_element?(
+             historical,
+             "#stage-board-columns #open-process-record-#{session.ticket_id}"
+           )
+
+    refute has_element?(historical, "#create-process-record")
+  end
+
   test "operational pages do not require an unrelated record-view definition", %{conn: conn} do
     actor = staff_fixture()
 
@@ -250,5 +285,14 @@ defmodule InstantflowWeb.ProcessesLiveTest do
 
     assert has_element?(view, "#open-visit-form")
     refute has_element?(view, "#process-records-block")
+    refute has_element?(view, "#process-page-process-board")
+
+    assert {:error, {:live_redirect, %{to: path}}} =
+             live(
+               login(Phoenix.ConnTest.build_conn(), actor),
+               ~p"/o/horizonte/processos/#{version.workflow_id}/p/process-board"
+             )
+
+    assert path == ~p"/o/horizonte/processos/#{version.workflow_id}"
   end
 end

@@ -2,9 +2,21 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
   @moduledoc "Bounded, pinned participant projections and adapters to existing guarded commands."
   import Ecto.Query
   alias Instantflow.{Repo, Tenant, WorkflowRuntime, PrivateDocuments}
-  alias Instantflow.WorkflowCatalog.{Definition, Version}
+  alias Instantflow.Collaboration.Presence
+  alias Instantflow.WorkflowCatalog.{Definition, Retirement, Version}
   alias Instantflow.WorkflowCatalog.ParticipantPages, as: Contract
-  alias Instantflow.WorkflowRuntime.{Ticket, Section, Event, Policy}
+
+  alias Instantflow.WorkflowRuntime.{
+    AccessFacts,
+    BoardActions,
+    FamilyCorrections,
+    Ticket,
+    Section,
+    Event,
+    Policy,
+    Projections
+  }
+
   alias Instantflow.Enrollment.Document
 
   def route(actor, id) when is_integer(id) and id > 0 do
@@ -42,14 +54,72 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
 
   def route(_, _), do: :denied
 
-  def get(actor, workflow_id, page_key, id) do
+  def get(actor, workflow_id, page_key, id, options \\ []) do
     Tenant.read(
       actor,
       fn scope ->
         {ticket, version, page} = resolve!(scope, workflow_id, page_key, id, true)
-        {:ok, project(scope, ticket, version, page)}
+        data = project(scope, ticket, version, page)
+
+        if Keyword.has_key?(options, :presence) do
+          editable = for field <- data.fields, field.editable?, do: field.ref
+
+          peers =
+            Presence.participant_fields(
+              scope,
+              ticket,
+              version,
+              page,
+              editable,
+              options[:presence]
+            )
+
+          {:ok,
+           Map.merge(data, %{
+             peer_fields: peers,
+             authorization: Instantflow.Access.fingerprint(scope)
+           })}
+        else
+          {:ok, data}
+        end
       end,
       {:error, :not_found}
+    )
+  end
+
+  @doc "Reauthorize the page, the released field and the peer audience without reading any field values."
+  def presence(actor, workflow_id, page_key, id, active_ref \\ nil) do
+    Tenant.read(
+      actor,
+      fn scope ->
+        {ticket, version, page} = resolve!(scope, workflow_id, page_key, id)
+        facts = Map.fetch!(AccessFacts.load([scope], ticket, version), scope.id)
+        sections = Map.new(version.definition["sections"], &{&1["key"], &1})
+
+        readable =
+          for ref <- page["participant"]["fields"],
+              section = sections[hd(String.split(ref, "."))],
+              Policy.section?(scope, ticket, version, section, :read, facts),
+              do: {ref, section}
+
+        editable =
+          for {ref, section} <- readable,
+              Policy.section?(scope, ticket, version, section, :edit, facts),
+              do: ref
+
+        if active_ref && active_ref not in editable, do: Repo.rollback(:forbidden)
+
+        {:ok,
+         %{
+           revision: ticket.revision,
+           authorization: Instantflow.Access.fingerprint(scope),
+           readable: MapSet.new(readable, &elem(&1, 0)),
+           editable: MapSet.new(editable),
+           peer_fields:
+             Presence.participant_fields(scope, ticket, version, page, editable, active_ref)
+         }}
+      end,
+      {:error, :forbidden}
     )
   end
 
@@ -83,7 +153,17 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
     end)
   end
 
-  def transition(actor, workflow_id, page_key, id, edge, revision, reason, key) do
+  def transition(
+        actor,
+        workflow_id,
+        page_key,
+        id,
+        edge,
+        revision,
+        reason,
+        key,
+        family_instruction \\ nil
+      ) do
     Tenant.transaction(actor, fn scope ->
       {ticket, version, page} = resolve!(scope, workflow_id, page_key, id)
       unless edge in page["participant"]["actions"], do: Repo.rollback(:forbidden)
@@ -103,18 +183,185 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
         )
         |> Map.new()
 
-      run!(
-        WorkflowRuntime.command(scope, %{
-          "operation" => "transition",
-          "ticket_id" => id,
-          "transition" => edge,
-          "expected_revision" => revision,
-          "section_revisions" => revisions,
-          "reason" => reason,
-          "key" => key
-        })
+      transition!(scope, id, edge, revision, revisions, reason, key, family_instruction)
+    end)
+  end
+
+  def review(actor, workflow_id, key, pin, id) do
+    Tenant.read(
+      actor,
+      fn scope ->
+        {ticket, version, page} = resolve!(scope, workflow_id, key, id)
+        unless version.id == pin, do: Repo.rollback(:not_found)
+        facts = Map.fetch!(AccessFacts.load([scope], ticket, version), scope.id)
+        spec = page["participant"]
+
+        readable =
+          for section <- version.definition["sections"],
+              Policy.section?(scope, ticket, version, section, :read, facts),
+              do: section["key"]
+
+        # The runtime compares every readable section's revision. This projection
+        # fetches its values only for field references released on this page.
+        rows =
+          Repo.all(
+            from s in Section,
+              where: s.ticket_id == ^id and s.key in ^readable,
+              select:
+                {s.key, s.revision,
+                 fragment(
+                   """
+                   (SELECT COALESCE(jsonb_object_agg(f.key, f.value), '{}'::jsonb)
+                    FROM jsonb_each(?) f WHERE (? || '.' || f.key) = ANY(?::text[]))
+                   """,
+                   s.values,
+                   s.key,
+                   ^spec["fields"]
+                 )}
+          )
+
+        values =
+          for {section, _, released} <- rows,
+              {key, value} <- released,
+              into: %{},
+              do: {section <> "." <> key, value}
+
+        field_defs = Definition.fields(version.definition)
+
+        cells =
+          for ref <- spec["fields"],
+              [section, _] = String.split(ref, "."),
+              section in readable,
+              field = field_defs[ref],
+              field["type"] not in ~w(attachment directory_reference),
+              do: {field, values[ref]}
+
+        date_labels =
+          Instantflow.Presentation.datetime_labels(
+            Enum.map(cells, fn {field, value} -> {field["type"], value} end),
+            scope.organization.timezone
+          )
+
+        fields =
+          for {field, value} <- cells,
+              do: %{
+                label: field["label"],
+                value: Instantflow.Presentation.value(field["type"], value, date_labels)
+              }
+
+        released_stages =
+          if spec["status"] do
+            from(t in Projections.view_query(scope, [version], {:participant, key}),
+              distinct: true,
+              select: t.stage
+            )
+            |> Repo.all()
+            |> MapSet.new()
+          else
+            MapSet.new()
+          end
+
+        labels = Map.new(version.definition["stages"], &{&1["key"], &1["label"]})
+
+        ordinary =
+          BoardActions.ordinary_actions(version, %{
+            id => BoardActions.edges(scope, ticket, version, facts)
+          })
+
+        actions =
+          for edge <- ordinary[id],
+              edge["key"] in spec["actions"] do
+            to = if MapSet.member?(released_stages, edge["to"]), do: edge["to"]
+
+            %{
+              id: edge["key"],
+              label: edge["label"],
+              to: to,
+              destination: labels[to],
+              family_instruction?: FamilyCorrections.requested?(version, edge),
+              require_reason: edge["require_reason"]
+            }
+          end
+
+        {:ok,
+         %{
+           id: id,
+           version_id: pin,
+           revision: ticket.revision,
+           section_revisions: Map.new(rows, fn {key, revision, _} -> {key, revision} end),
+           family_correction: FamilyCorrections.current(scope, ticket, version, page),
+           stage_label: if(spec["status"], do: labels[ticket.stage]),
+           actions: actions,
+           fields: fields
+         }}
+      end,
+      {:error, :not_found}
+    )
+  end
+
+  def confirm_review(
+        actor,
+        workflow_id,
+        page_key,
+        review,
+        edge,
+        reason,
+        key,
+        family_instruction \\ nil
+      ) do
+    Tenant.transaction(actor, fn scope ->
+      {ticket, version, page} = resolve!(scope, workflow_id, page_key, review.id, false, true)
+
+      unless review.version_id == version.id and edge in page["participant"]["actions"] and
+               Enum.any?(review.actions, &(&1.id == edge)),
+             do: Repo.rollback(:forbidden)
+
+      edge_def = Enum.find(version.definition["transitions"], &(&1["key"] == edge))
+
+      unless BoardActions.ordinary_actions(version, %{ticket.id => [edge_def]})[ticket.id] != [],
+        do: Repo.rollback(:forbidden)
+
+      transition!(
+        scope,
+        ticket.id,
+        edge,
+        review.revision,
+        review.section_revisions,
+        reason,
+        key,
+        family_instruction
       )
     end)
+  end
+
+  def board_receipt(actor, workflow_id, page_key, pin, id, token) do
+    Tenant.read(
+      actor,
+      fn scope ->
+        {_ticket, version, _page} = resolve!(scope, workflow_id, page_key, id)
+        if version.id == pin, do: WorkflowRuntime.board_receipt(scope, id, token), else: :unknown
+      end,
+      :unknown
+    )
+  end
+
+  defp transition!(scope, id, edge, revision, revisions, reason, key, family_instruction) do
+    command = %{
+      "operation" => "transition",
+      "ticket_id" => id,
+      "transition" => edge,
+      "expected_revision" => revision,
+      "section_revisions" => revisions,
+      "reason" => reason,
+      "key" => key
+    }
+
+    run!(
+      WorkflowRuntime.command(
+        scope,
+        FamilyCorrections.put_instruction(command, family_instruction)
+      )
+    )
   end
 
   def upload(actor, workflow_id, page_key, id, ref, filename, bytes, key) do
@@ -146,17 +393,18 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
   defp run!({:ok, result}), do: result
   defp run!({:error, reason}), do: Repo.rollback(reason)
 
-  defp resolve!(scope, workflow_id, key, id, fallback? \\ false) do
+  defp resolve!(scope, workflow_id, key, id, fallback? \\ false, lock? \\ false) do
     unless is_integer(workflow_id) and workflow_id > 0 and is_integer(id) and id > 0,
       do: Repo.rollback(:not_found)
 
-    ticket =
-      Repo.get_by(Ticket,
-        id: id,
-        workflow_id: workflow_id,
-        organization_id: scope.organization_id
-      ) || Repo.rollback(:not_found)
+    query =
+      from t in Ticket,
+        where:
+          t.id == ^id and t.workflow_id == ^workflow_id and
+            t.organization_id == ^scope.organization_id
 
+    query = if lock?, do: lock(query, "FOR UPDATE"), else: query
+    ticket = Repo.one(query) || Repo.rollback(:not_found)
     version = Repo.get!(Version, ticket.workflow_version_id)
     requested = Contract.find(version.definition, key)
 
@@ -172,6 +420,7 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
              Instantflow.WorkflowRuntime.ParticipantPolicy.allowed?(scope, ticket, version, page),
            do: Repo.rollback(:not_found)
 
+    unless fallback?, do: Retirement.require_active!(version.id)
     {ticket, version, page}
   end
 
@@ -194,6 +443,7 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
   end
 
   defp project(scope, ticket, version, page) do
+    archived? = Retirement.retired?(version.id)
     spec = page["participant"]
     fields = readable_fields(scope, ticket, version, page)
     refs = document_refs(scope, ticket, version, page)
@@ -223,7 +473,7 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
           options: field["options"] || [],
           value: row && row.values[field_key],
           revision: row && row.revision,
-          editable?: Policy.section?(scope, ticket, version, section, :edit)
+          editable?: !archived? && Policy.section?(scope, ticket, version, section, :edit)
         }
       end)
       |> Enum.sort_by(& &1.ref)
@@ -233,7 +483,14 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
       |> Enum.filter(
         &(&1["key"] in spec["actions"] and Policy.transition?(scope, ticket, version, &1))
       )
-      |> Enum.map(&%{id: &1["key"], label: &1["label"], reason?: &1["require_reason"]})
+      |> Enum.map(
+        &%{
+          id: &1["key"],
+          label: &1["label"],
+          reason?: &1["require_reason"],
+          family_instruction?: FamilyCorrections.requested?(version, &1)
+        }
+      )
 
     doc_policy =
       Enum.reduce(refs, dynamic(false), fn ref, acc ->
@@ -301,12 +558,15 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
       label: page["label"],
       revision: ticket.revision,
       stage_revision: ticket.stage_revision,
+      family_correction:
+        if(!archived?, do: FamilyCorrections.current(scope, ticket, version, page)),
       status:
         if(spec["status"],
           do: Enum.find(version.definition["stages"], &(&1["key"] == ticket.stage))["label"]
         ),
       fields: values,
-      actions: actions,
+      actions: if(archived?, do: [], else: actions),
+      archived?: archived?,
       documents: documents,
       history: history,
       messages:
@@ -314,7 +574,7 @@ defmodule Instantflow.WorkflowRuntime.ParticipantPages do
           "ticket_id" => ticket.id,
           "keys" => spec["messages"] || []
         }).rows,
-      uploads: uploads
+      uploads: if(archived?, do: [], else: uploads)
     }
   end
 end

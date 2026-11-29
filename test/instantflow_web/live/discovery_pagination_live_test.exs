@@ -31,16 +31,40 @@ defmodule InstantflowWeb.DiscoveryPaginationLiveTest do
 
     target = List.last(versions)
     {:ok, list, _} = live(login(build_conn(), actor), "/o/horizonte/processos")
-    assert has_element?(list, "#process-discovery-count", "30 processo(s)")
+    assert has_element?(list, "#process-discovery-count", "30 processos")
     refute has_element?(list, "#open-process-#{target.workflow_id}")
+
+    list
+    |> form("#process-discovery-filters", discovery: %{query: "Sem correspondência"})
+    |> render_submit()
+
+    assert has_element?(list, "#process-search-empty")
+    refute has_element?(list, "#process-discovery-count")
+    refute has_element?(list, "#process-discovery-pagination")
+    assert has_element?(list, "#clear-process-search")
+    refute has_element?(list, "#processes-empty")
+    refute has_element?(list, "#create-process")
+    list |> element("#clear-process-search") |> render_click()
+    assert has_element?(list, "#process-discovery-count", "30 processos")
+    refute has_element?(list, "#process-search-empty")
+
     list |> element("#process-discovery-next") |> render_click()
+    assert_push_event(list, "results-focus", %{id: "directory-results"})
+
+    assert has_element?(
+             list,
+             "#process-discovery-pagination #process-discovery-page",
+             "Página 2 de 2"
+           )
+
     assert has_element?(list, "#open-process-#{target.workflow_id}")
 
     list
     |> form("#process-discovery-filters", discovery: %{query: "Processo 30"})
     |> render_submit()
 
-    assert has_element?(list, "#process-discovery-count", "1 processo(s)")
+    assert has_element?(list, "#process-discovery-count", "1 de 30 processos")
+    refute has_element?(list, "#process-discovery-pagination")
     assert has_element?(list, "#open-process-#{target.workflow_id}")
 
     {:ok, process, _} =
@@ -54,6 +78,26 @@ defmodule InstantflowWeb.DiscoveryPaginationLiveTest do
       process,
       "/o/horizonte/processos/#{target.workflow_id}/registros/#{ticket.id}"
     )
+  end
+
+  test "a participant can reach their own empty participation section from home" do
+    admin = staff_fixture()
+
+    visitor =
+      BuilderFixtures.invite_external(admin, "family-#{Ecto.UUID.generate()}@example.test")
+
+    conn = login(build_conn(), visitor)
+    {:ok, home, _} = live(conn, "/o/horizonte")
+
+    assert has_element?(home, "#participations-heading")
+    assert has_element?(home, "#participations-empty")
+    refute has_element?(home, "#process-discovery-filters")
+    refute has_element?(home, "#create-process")
+
+    {:ok, catalog, _} = live(conn, "/o/horizonte/processos")
+    assert has_element?(catalog, "#participations-heading")
+    assert has_element?(catalog, "#participations-empty")
+    refute has_element?(catalog, "#create-process")
   end
 
   test "publication and current grant invalidation refresh pure-layout navigation" do
@@ -183,12 +227,31 @@ defmodule InstantflowWeb.DiscoveryPaginationLiveTest do
     entry |> element("#inbox-discovery-next") |> render_click()
     assert has_element?(entry, "#participant-entry-#{last.workflow_id}-my_packet")
     assert has_element?(entry, "#inbox-entry-#{last.workflow_id}")
-    assert has_element?(entry, "#participant-entry-pages h2", "Entrada 30")
+
+    assert has_element?(
+             entry,
+             "#participant-entry-#{last.workflow_id}-my_packet strong",
+             "Entrada 30"
+           )
+
     {:ok, requests, _} = live(login(build_conn(), clerk), "/o/horizonte/solicitacoes")
     requests |> element("#global-view-browser-next") |> render_click()
     choice = hd(Views.discovery(clerk, %{"workflow_id" => last.workflow_id}).rows)
-    requests |> form("#configured-view-form", view: %{key: choice.id}) |> render_submit()
-    assert has_element?(requests, "#configured-view-count", "1 resultado(s)")
+    requests |> element("#queue-view-#{choice.workflow_id}-#{choice.key}") |> render_click()
+    assert has_element?(requests, "#requests-count", "1 solicitação")
+    requests |> element("#global-view-browser-previous") |> render_click()
+    assert has_element?(requests, "#queue-view-toggle", choice.label)
+    assert has_element?(requests, "#configured-table")
+
+    # The view can move to another discovery page as publications change.
+    {:ok, restored, _} =
+      live(
+        login(build_conn(), clerk),
+        ~p"/o/horizonte/solicitacoes?#{%{view: choice.id, view_page: 1}}"
+      )
+
+    assert has_element?(restored, "#queue-view-toggle", choice.label)
+    assert has_element?(restored, "#configured-rows #open-request-#{last_id}")
 
     {:ok, _} =
       Participants.command(
@@ -196,8 +259,8 @@ defmodule InstantflowWeb.DiscoveryPaginationLiveTest do
         BuilderFixtures.participant_command(last_id, visitor.id, "revoke", 2)
       )
 
-    assert has_element?(entry, "#participant-discovery-count", "29 página(s)")
-    assert has_element?(entry, "#inbox-discovery-count", "29 caixa(s)")
+    assert has_element?(entry, "#participant-discovery-count", "29 páginas")
+    assert has_element?(entry, "#inbox-discovery-count", "29 caixas")
     refute has_element?(entry, "#participant-entry-#{last.workflow_id}-my_packet")
     refute has_element?(entry, "#inbox-entry-#{last.workflow_id}")
   end

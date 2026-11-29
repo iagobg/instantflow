@@ -2,9 +2,39 @@ defmodule InstantflowWeb.TemplateLive do
   use InstantflowWeb, :live_view
   import InstantflowWeb.WorkflowGraphComponents
   import InstantflowWeb.AuthoringPanels, only: [workspace_panel: 1, participant_preview_panel: 1]
-  alias Instantflow.{Identity, WorkflowCatalog.Templates}
-  alias Instantflow.WorkflowCatalog.{Authoring, Definition, Diff, Graph, Interchange}
-  alias InstantflowWeb.TemplatesLive
+  alias Instantflow.{Identity, WorkflowCatalog, WorkflowCatalog.Templates, WorkflowRuntime}
+
+  alias Instantflow.WorkflowCatalog.{
+    ActorSelectors,
+    AssignmentAuthoring,
+    Authoring,
+    Definition,
+    Diff,
+    Graph,
+    HandoffAuthoring,
+    Interchange,
+    ViewAuthoring,
+    Workspaces
+  }
+
+  alias InstantflowWeb.{
+    ActorSelectorComponents,
+    HandoffPanel,
+    ProcessRoutes,
+    PublicationDiagnostics,
+    TemplatesLive
+  }
+
+  @editor_sections [
+    {"authoring-overview", "Identificação"},
+    {"authoring-items", "Formulário e regras"},
+    {"authoring-stages", "Etapas e caminhos"},
+    {"authoring-handoffs", "Devolução para correção"},
+    {"authoring-people", "Pessoas e permissões"},
+    {"workspace-configuration", "Páginas e visualizações"},
+    {"advanced-template", "Definição avançada"},
+    {"template-review", "Revisão e publicação"}
+  ]
 
   @labels %{
     "stages" => "Etapa",
@@ -14,7 +44,7 @@ defmodule InstantflowWeb.TemplateLive do
     "access" => "Permissão de seção",
     "actions" => "Ação simulada",
     "roles" => "Papel simbólico",
-    "bindings" => "Vínculo de departamento",
+    "bindings" => "Vínculo de departamento ou orçamento",
     "views" => "Visualização",
     "participants" => "Relacionamento verificado",
     "communications" => "Comunicação selecionada"
@@ -39,12 +69,18 @@ defmodule InstantflowWeb.TemplateLive do
        assign(socket,
          page_title: "Editor de modelo",
          draft: nil,
+         first_record_key: Ecto.UUID.generate(),
+         diagnostic_focus: nil,
+         editor_sections: @editor_sections,
+         item_open?: false,
+         item_filter: to_form(%{"collection" => ""}, as: :item_filter),
          unsaved: false,
          pending_forms: %{},
          conflict: nil,
          export: nil,
          graph_focus: "",
          selected_page_key: nil,
+         selected_handoff: :first,
          preview: nil,
          preview_form: to_form(%{}, as: :preview),
          collection: "stages",
@@ -70,16 +106,23 @@ defmodule InstantflowWeb.TemplateLive do
   end
 
   def handle_event("focus-stage", %{"graph" => %{"stage" => stage}}, socket) do
-    if stage == "" or Enum.any?(socket.assigns.draft.definition["stages"], &(&1["key"] == stage)) do
-      {:noreply,
-       socket
-       |> assign(graph_focus: stage)
-       |> load_graph(socket.assigns.draft.definition)
-       |> push_event("workflow-graph-focus", %{stage: stage})}
-    else
-      {:noreply, socket}
+    cond do
+      not Identity.admin?(socket.assigns.current_scope) ->
+        {:noreply, denied(socket)}
+
+      stage == "" or Enum.any?(socket.assigns.draft.definition["stages"], &(&1["key"] == stage)) ->
+        {:noreply,
+         socket
+         |> assign(graph_focus: stage)
+         |> load_graph(socket.assigns.draft.definition)
+         |> push_event("workflow-graph-focus", %{stage: stage})}
+
+      true ->
+        {:noreply, socket}
     end
   end
+
+  def handle_event("focus-stage", _, socket), do: {:noreply, socket}
 
   def handle_event("pick", %{"picker" => p}, socket) do
     collection = p["collection"]
@@ -93,17 +136,123 @@ defmodule InstantflowWeb.TemplateLive do
           put_flash(socket, :error, "Escolha uma seção ou transição válida para este item.")}
   end
 
+  def handle_event(
+        "move-view-column",
+        %{"column" => ref, "direction" => direction},
+        %{assigns: %{collection: "views", conflict: nil, draft: %{published_version_id: nil}}} =
+          socket
+      ) do
+    form = socket.assigns.item_form
+
+    case ViewAuthoring.move_column(selections(form[:columns].value), ref, direction) do
+      {:ok, columns} ->
+        params =
+          Map.get_lazy(socket.assigns.pending_forms, "item", fn ->
+            fields = [:key, :label, :type | Map.keys(ViewAuthoring.types())]
+            Map.new(fields, &{Atom.to_string(&1), form[&1].value})
+          end)
+          |> Map.put("columns", columns)
+
+        pending = Map.put(socket.assigns.pending_forms, "item", params)
+        {:noreply, socket |> assign(pending_forms: pending) |> restore_pending_forms()}
+
+      :error ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("move-view-column", _, socket), do: {:noreply, socket}
+
+  def handle_event("new-calendar", _, %{assigns: %{draft: %{published_version_id: nil}}} = socket) do
+    form =
+      socket.assigns.view_fields.dates
+      |> ViewAuthoring.new_calendar()
+      |> Authoring.form()
+      |> to_form(as: :item)
+
+    {:noreply,
+     socket
+     |> select_item("views", nil, nil)
+     |> assign(item_form: form)
+     |> focus_control("item_key")}
+  end
+
+  def handle_event("new-calendar", _, socket), do: {:noreply, socket}
+
+  def handle_event(
+        "new-budget-binding",
+        _,
+        %{assigns: %{draft: %{published_version_id: nil}}} = socket
+      ) do
+    form = to_form(Authoring.form(%{"type" => "budget"}), as: :item)
+
+    {:noreply,
+     socket
+     |> select_item("bindings", nil, nil)
+     |> assign(item_form: form)
+     |> focus_control("item_key")}
+  end
+
+  def handle_event("new-budget-binding", _, socket), do: {:noreply, socket}
+
+  def handle_event(
+        "new-private-section",
+        _,
+        %{assigns: %{draft: %{published_version_id: nil}}} = socket
+      ) do
+    form =
+      Authoring.form()
+      |> Ecto.Changeset.change(%{
+        classification: "restricted",
+        assignment_enabled: true,
+        assignee_only: true
+      })
+      |> to_form(as: :item)
+
+    {:noreply,
+     socket
+     |> select_item("sections", nil, nil)
+     |> assign(item_form: form)
+     |> focus_control("item_key")}
+  end
+
+  def handle_event("new-private-section", _, socket), do: {:noreply, socket}
+
+  def handle_event("filter-items", %{"item_filter" => %{"collection" => collection}}, socket) do
+    filter = if collection in Authoring.collections(), do: collection, else: ""
+
+    {:noreply,
+     socket
+     |> assign(:item_filter, to_form(%{"collection" => filter}, as: :item_filter))
+     |> list_items()}
+  end
+
+  def handle_event("browse-items", _, socket) do
+    {:noreply,
+     socket |> assign(:item_open?, false) |> list_items() |> focus_control("item-library-title")}
+  end
+
+  def handle_event("resume-item", _, socket) do
+    {:noreply, socket |> assign(:item_open?, true) |> focus_control("selected-item")}
+  end
+
   def handle_event("edit", %{"collection" => c, "parent" => p, "key" => key}, socket) do
     if c in Authoring.collections() and valid_parent?(socket.assigns.draft.definition, c, p),
       do: {:noreply, select_item(socket, c, p, key)},
       else: {:noreply, put_flash(socket, :error, TemplatesLive.message(:not_found))}
   end
 
+  # LiveView restores phx-change forms on reconnect. The saved publication
+  # remains authoritative if its acknowledgement was lost in this browser.
+  def handle_event("dirty", _, %{assigns: %{draft: %{published_version_id: id}}} = socket)
+      when is_integer(id),
+      do: {:noreply, socket}
+
   def handle_event("dirty", params, socket) do
     pending =
       Map.merge(
         socket.assigns.pending_forms,
-        Map.take(params, ~w(metadata mapping item interface_page workspace advanced))
+        Map.take(params, ~w(metadata mapping item interface_page workspace advanced handoff))
       )
 
     {:noreply, socket |> assign(pending_forms: pending) |> restore_pending_forms()}
@@ -122,6 +271,49 @@ defmodule InstantflowWeb.TemplateLive do
   def handle_event("discard-form", %{"form" => name}, socket) do
     {:noreply,
      socket |> assign(pending_forms: Map.delete(socket.assigns.pending_forms, name)) |> reload()}
+  end
+
+  def handle_event("choose-handoff", %{"key" => key}, socket) do
+    d = socket.assigns.draft.definition
+
+    if key == "" || Enum.any?(d["transitions"], &(&1["key"] == key && &1["handoff"])) do
+      {:noreply,
+       socket
+       |> assign(
+         selected_handoff: if(key != "", do: key),
+         pending_forms: Map.delete(socket.assigns.pending_forms, "handoff")
+       )
+       |> load_handoff()
+       |> restore_pending_forms()}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event("save-handoff", _, %{assigns: %{draft: %{published_version_id: id}}} = socket)
+      when not is_nil(id), do: {:noreply, socket}
+
+  def handle_event("save-handoff", %{"handoff" => params}, socket) when is_map(params) do
+    a = socket.assigns
+    pending = Map.put(a.pending_forms, "handoff", params)
+    socket = assign(socket, pending_forms: pending) |> restore_pending_forms()
+
+    case HandoffPanel.candidate(
+           a.draft.definition,
+           socket.assigns.handoff_form.params,
+           a.selected_handoff
+         ) do
+      {:ok, definition, edge} ->
+        persist(
+          assign(socket, :saving_form, "handoff"),
+          definition,
+          a.draft.bindings,
+          {:handoff, edge["key"]}
+        )
+
+      {:error, _message} ->
+        {:noreply, socket}
+    end
   end
 
   def handle_event("preview-picker", %{"picker" => params}, socket) do
@@ -158,15 +350,8 @@ defmodule InstantflowWeb.TemplateLive do
           )
       )
 
-    case Authoring.change(a.draft.definition, a.collection, a.parent, a.original, p) do
-      {:ok, definition} ->
-        key =
-          case a.collection do
-            "access" -> p["role"] <> ":" <> p["scope"]
-            "actions" -> p["type"] <> ":" <> p["behavior"]
-            _ -> p["key"]
-          end
-
+    case Authoring.change_item(a.draft.definition, a.collection, a.parent, a.original, p) do
+      {:ok, definition, key} ->
         persist(socket, definition, a.draft.bindings, key)
 
       {:error, reason} ->
@@ -518,6 +703,53 @@ defmodule InstantflowWeb.TemplateLive do
     end
   end
 
+  def handle_event("publication-error", %{"index" => index}, socket)
+      when is_binary(index) and byte_size(index) <= 6 do
+    with {i, ""} when i >= 0 <- Integer.parse(index),
+         %{} = error <- Enum.at(socket.assigns.review_errors, i) do
+      {:noreply, focus_diagnostic(socket, error)}
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("publication-error", _, socket), do: {:noreply, socket}
+
+  def handle_event("start-published-record", _, socket) do
+    a = socket.assigns
+
+    with :record <- a.first_record,
+         {:ok, %{"ticket_id" => id}} <-
+           WorkflowRuntime.command(a.current_scope, %{
+             "operation" => "create",
+             "workflow_id" => a.draft.workflow_id,
+             "expected_version_id" => a.draft.published_version_id,
+             "key" => a.first_record_key
+           }) do
+      if match?({:ok, _}, WorkflowRuntime.get(a.current_scope, id)) do
+        {:noreply,
+         push_navigate(socket,
+           to:
+             ~p"/o/#{a.current_scope.organization.slug}/processos/#{a.draft.workflow_id}/registros/#{id}"
+         )}
+      else
+        {:noreply,
+         socket
+         |> assign(:first_record_key, Ecto.UUID.generate())
+         |> put_flash(:info, "Registro iniciado e encaminhado à equipe responsável.")}
+      end
+    else
+      _ ->
+        {:noreply,
+         socket
+         |> reload()
+         |> put_flash(
+           :error,
+           "Não é possível iniciar um registro desta publicação com seu acesso atual."
+         )}
+    end
+  end
+
   def handle_event("reload", _, socket) do
     {:noreply,
      socket |> assign(pending_forms: %{}) |> reload() |> assign(conflict: nil, unsaved: false)}
@@ -580,7 +812,12 @@ defmodule InstantflowWeb.TemplateLive do
            bindings
          ) do
       {:ok, _} ->
-        socket = if saved_selection, do: assign(socket, original: saved_selection), else: socket
+        socket =
+          case saved_selection do
+            {:handoff, key} -> assign(socket, selected_handoff: key)
+            nil -> socket
+            key -> assign(socket, original: key)
+          end
 
         socket =
           assign(socket,
@@ -633,12 +870,20 @@ defmodule InstantflowWeb.TemplateLive do
 
   defp load(socket, review) do
     d = review.draft.definition
+    fields = Definition.fields(d)
+    errors = Enum.map(review.errors, &PublicationDiagnostics.for_error(&1, d))
 
     socket
+    |> publication_controls(review.draft)
     |> assign(
       draft: review.draft,
+      published_number: review.published_number,
+      published_requesters: role_names(review.draft, d["creation"]["roles"]),
+      published_reviewers: reviewer_names(review.draft),
       preview: nil,
-      review_errors: review.errors,
+      review_errors: errors,
+      section_errors: Enum.frequencies_by(errors, & &1.panel),
+      change_count: length(review.changes),
       publication_confirmation: false,
       review_warnings: review.warnings,
       unsaved: false,
@@ -651,6 +896,7 @@ defmodule InstantflowWeb.TemplateLive do
       participant_audience_options: participant_audience_options(d),
       communication_options:
         Enum.map(Map.get(d, "communications", []), &{&1["label"], &1["key"]}),
+      assignment_options: AssignmentAuthoring.section_options(d),
       relationship_options: Enum.map(Map.get(d, "participants", []), &{&1["label"], &1["key"]}),
       budget_binding_options:
         for(
@@ -658,15 +904,28 @@ defmodule InstantflowWeb.TemplateLive do
           binding["type"] == "budget",
           do: {binding["label"], binding["key"]}
         ),
+      actor_options: ActorSelectors.options(d),
+      amount_options:
+        for(
+          {ref, %{"type" => "money", "currency" => "BRL"} = field} <- fields,
+          do: {field["label"] <> " · " <> ref, ref}
+        )
+        |> Enum.sort(),
+      quantity_options:
+        for(
+          {ref, %{"type" => "integer"} = field} <- fields,
+          do: {field["label"] <> " · " <> ref, ref}
+        )
+        |> Enum.sort(),
       close_options: Enum.map(d["transitions"], &{&1["label"], &1["key"]}),
       workspace_form: to_form(Instantflow.WorkflowCatalog.Workspaces.labels(d), as: :workspace),
       metadata_form: to_form(Map.take(d, ~w(name description template_version)), as: :metadata),
       mapping_form: to_form(%{}, as: :mapping),
       advanced_form: to_form(%{"json" => Interchange.encode(d)}, as: :advanced),
-      role_options: Enum.map(d["role_requirements"], &{&1["label"], &1["key"]}),
       stage_options: Enum.map(d["stages"], &{&1["label"], &1["key"]}),
+      view_fields: ViewAuthoring.field_options(fields),
       field_options:
-        Enum.map(Definition.fields(d), fn {key, field} ->
+        Enum.map(fields, fn {key, field} ->
           {field["label"] <> " · " <> key, key}
         end)
         |> Enum.sort(),
@@ -677,7 +936,8 @@ defmodule InstantflowWeb.TemplateLive do
       collection_options: Enum.map(@labels, fn {k, v} -> {v, k} end) |> Enum.sort(),
       field_types: Enum.map(Authoring.field_types(), &{@field_labels[&1], &1})
     )
-    |> stream(:items, rows(d), reset: true)
+    |> load_handoff()
+    |> list_items()
     |> load_graph(d)
     |> stream(
       :changes,
@@ -689,6 +949,57 @@ defmodule InstantflowWeb.TemplateLive do
     |> restore_pending_forms()
   end
 
+  defp load_handoff(socket) do
+    d = socket.assigns.draft.definition
+
+    key =
+      case socket.assigns.selected_handoff do
+        :first ->
+          edge = Enum.find(d["transitions"], & &1["handoff"])
+          edge && edge["key"]
+
+        key ->
+          key
+      end
+
+    settings = if key, do: HandoffAuthoring.settings(d, key)
+    selected = if Enum.any?(d["transitions"], &(&1["key"] == key && &1["handoff"])), do: key
+    params = HandoffPanel.form_params(settings || HandoffAuthoring.defaults(d))
+
+    socket
+    |> assign(
+      selected_handoff: selected,
+      handoff_defaults: params,
+      handoff_custom: selected != nil && is_nil(settings)
+    )
+    |> show_handoff(params)
+  end
+
+  defp show_handoff(socket, params) do
+    a = socket.assigns
+    # Disabled controls are omitted from browser submissions while editing a saved loop.
+    params =
+      if a.selected_handoff do
+        Map.put(a.handoff_defaults, "access", params["access"] || %{})
+      else
+        params
+      end
+
+    form = to_form(params, as: :handoff)
+
+    case HandoffPanel.candidate(a.draft.definition, params, a.selected_handoff) do
+      {:ok, definition, edge} ->
+        assign(socket,
+          handoff_form: form,
+          handoff_preview: HandoffPanel.preview(definition, edge),
+          handoff_error: nil
+        )
+
+      {:error, message} ->
+        assign(socket, handoff_form: form, handoff_preview: nil, handoff_error: message)
+    end
+  end
+
   defp load_graph(socket, definition) do
     focus =
       if Enum.any?(definition["stages"], &(&1["key"] == socket.assigns.graph_focus)),
@@ -696,16 +1007,20 @@ defmodule InstantflowWeb.TemplateLive do
         else: ""
 
     graph = Graph.layout(definition, focus)
+    {inspected_stage, connections} = inspection(definition, focus)
 
     socket
     |> assign(
       graph_width: graph.width,
+      inspected_stage: inspected_stage,
       graph_height: graph.height,
       graph_focus: focus,
       graph_form: to_form(%{"stage" => focus}, as: :graph)
     )
     |> stream(:graph_nodes, graph.nodes, reset: true)
+    |> stream(:graph_steps, graph.nodes, reset: true)
     |> stream(:graph_edges, graph.edges, reset: true)
+    |> stream(:inspection_edges, connections, reset: true)
   end
 
   defp restore_selection(socket) do
@@ -725,8 +1040,15 @@ defmodule InstantflowWeb.TemplateLive do
     end
   end
 
-  defp rows(d) do
-    for c <- Authoring.collections(), {p, items} <- groups(d, c), item <- items do
+  defp list_items(socket) do
+    filter = socket.assigns.item_filter[:collection].value
+    collections = if filter == "", do: Authoring.collections(), else: [filter]
+    items = rows(socket.assigns.draft.definition, collections)
+    socket |> assign(:items_empty?, items == []) |> stream(:items, items, reset: true)
+  end
+
+  defp rows(d, collections) do
+    for c <- collections, {p, items} <- groups(d, c), item <- items do
       key = Authoring.identity(item, c)
 
       %{
@@ -738,10 +1060,18 @@ defmodule InstantflowWeb.TemplateLive do
         first?: item == List.first(items),
         last?: item == List.last(items),
         label: item_label(d, c, item, key),
-        detail: if(c == "transitions", do: "#{item["from"]} → #{item["to"]}", else: p || key)
+        detail: item_detail(c, item, p || key)
       }
     end
   end
+
+  defp item_detail("transitions", %{"finance" => %{} = finance} = edge, _) do
+    label = InstantflowWeb.BudgetAuthoringComponents.operation_label(finance["operation"])
+    "#{edge["from"]} → #{edge["to"]} · #{label} · #{finance["account_binding"]}"
+  end
+
+  defp item_detail("transitions", edge, _), do: "#{edge["from"]} → #{edge["to"]}"
+  defp item_detail(_, _, key), do: key
 
   defp item_label(d, "access", item, _) do
     role = Enum.find(d["role_requirements"], &(&1["key"] == item["role"]))
@@ -761,6 +1091,8 @@ defmodule InstantflowWeb.TemplateLive do
     socket
     |> assign(pending_forms: Map.delete(socket.assigns.pending_forms, "item"))
     |> select(collection, parent, key)
+    |> assign(:item_open?, true)
+    |> focus_control("selected-item")
     |> restore_pending_forms()
   end
 
@@ -774,17 +1106,22 @@ defmodule InstantflowWeb.TemplateLive do
       "advanced" => :advanced_form
     }
 
-    Enum.reduce(socket.assigns.pending_forms, socket, fn {name, params}, state ->
-      form =
-        if name == "item" do
-          to_form(Ecto.Changeset.cast(Authoring.form(), params, Map.keys(Authoring.form().types)),
-            as: :item
-          )
-        else
-          to_form(params, as: name)
-        end
+    Enum.reduce(socket.assigns.pending_forms, socket, fn
+      {"handoff", params}, state ->
+        show_handoff(state, params)
 
-      assign(state, Map.fetch!(forms, name), form)
+      {name, params}, state ->
+        form =
+          if name == "item" do
+            to_form(
+              Ecto.Changeset.cast(Authoring.form(), params, Map.keys(Authoring.form().types)),
+              as: :item
+            )
+          else
+            to_form(params, as: name)
+          end
+
+        assign(state, Map.fetch!(forms, name), form)
     end)
     |> assign(unsaved: map_size(socket.assigns.pending_forms) > 0)
   end
@@ -799,9 +1136,19 @@ defmodule InstantflowWeb.TemplateLive do
     assign(socket,
       collection: c,
       collection_label: @labels[c],
+      selected_item: item,
+      custom_assignment_managers: AssignmentAuthoring.custom_managers?(item),
       parent: p,
       original: key,
-      picker: to_form(%{"collection" => c}, as: :picker),
+      picker:
+        to_form(
+          %{
+            "collection" => c,
+            "section" => if(c in ~w(fields access), do: p),
+            "transition" => if(c == "actions", do: p)
+          },
+          as: :picker
+        ),
       item_form: to_form(Authoring.form(item, socket.assigns.draft.definition), as: :item),
       unsaved: false
     )
@@ -866,29 +1213,134 @@ defmodule InstantflowWeb.TemplateLive do
     )
   end
 
-  defp review_error_anchor(error) do
-    cond do
-      String.starts_with?(error, "mapeamentos") ->
-        "#authoring-people"
+  def handle_info(event, socket) when event in [:workspaces_changed, :permissions_changed] do
+    case socket.assigns.draft do
+      %{published_version_id: id} = draft when is_integer(id) ->
+        {:noreply, publication_controls(socket, draft)}
 
-      String.contains?(error, "interface") ->
-        "#workspace-configuration"
-
-      String.starts_with?(error, ["name", "description", "template_version"]) ->
-        "#authoring-overview"
-
-      true ->
-        "#authoring-items"
+      _ ->
+        {:noreply, socket}
     end
   end
 
+  defp publication_controls(socket, draft) do
+    scope = socket.assigns.current_scope
+    published_id = draft.published_version_id
+
+    workspace? =
+      not is_nil(published_id) and
+        match?(%{id: ^published_id}, Workspaces.get(scope, draft.workflow_id))
+
+    assign(socket,
+      published_workspace?: workspace?,
+      first_record: first_record(scope, draft, workspace?)
+    )
+  end
+
+  defp first_record(_scope, _draft, false), do: nil
+
+  defp first_record(scope, draft, true) do
+    if WorkflowCatalog.creatable?(scope, draft.workflow_id) do
+      if Workspaces.operational?(draft.definition) do
+        page =
+          Enum.find(
+            Workspaces.pages(draft.definition),
+            &("resources" in &1["blocks"] && !Map.has_key?(&1, "participant"))
+          )
+
+        if page && Workspaces.allowed?(scope, draft, "view") &&
+             Workspaces.allowed?(scope, draft, "operate"),
+           do:
+             {:service,
+              ProcessRoutes.page_path(scope, draft.workflow_id, page["key"], nil) <>
+                "#open-visit-form"}
+      else
+        :record
+      end
+    end
+  end
+
+  defp reviewer_names(draft) do
+    roles =
+      for edge <- draft.definition["transitions"],
+          actor <- edge["actors"],
+          actor["scope"] != "requester",
+          do: actor["role"]
+
+    role_names(draft, roles)
+  end
+
+  defp role_names(draft, keys) do
+    for role <- draft.definition["role_requirements"], role["key"] in keys do
+      profiles = get_in(draft.bindings, ["roles", role["key"]]) || []
+
+      if profiles == [],
+        do: role["label"],
+        else:
+          role["label"] <>
+            " (" <> Enum.map_join(profiles, ", ", &TemplatesLive.role_label/1) <> ")"
+    end
+  end
+
+  defp focus_diagnostic(socket, %{selection: {:item, c, p, key}} = error) do
+    a = socket.assigns
+
+    if Map.has_key?(a.pending_forms, "item") &&
+         {a.collection, a.parent || "", a.original} != {c, p || "", key} do
+      put_flash(
+        socket,
+        :error,
+        "Salve ou descarte a edição do item atual antes de corrigir outro."
+      )
+    else
+      socket =
+        if Map.has_key?(a.pending_forms, "item"), do: socket, else: select_item(socket, c, p, key)
+
+      socket |> assign(:item_open?, true) |> focus_control(error.id)
+    end
+  end
+
+  defp focus_diagnostic(socket, %{selection: {:page, key}} = error) do
+    current = socket.assigns.interface_page_form[:key].value
+
+    cond do
+      current == key ->
+        focus_control(socket, error.id)
+
+      Map.has_key?(socket.assigns.pending_forms, "interface_page") ->
+        put_flash(
+          socket,
+          :error,
+          "Salve ou descarte a edição da página atual antes de corrigir outra."
+        )
+
+      true ->
+        socket |> assign(:selected_page_key, key) |> load_review() |> focus_control(error.id)
+    end
+  end
+
+  defp focus_diagnostic(socket, error), do: focus_control(socket, error.id)
+
+  defp focus_control(socket, id) do
+    assign(socket, :diagnostic_focus, %{id: id, sequence: System.unique_integer([:positive])})
+  end
+
+  defp focus_command(id) do
+    JS.dispatch("editor:reveal", to: "#" <> id) |> JS.focus(to: "#" <> id)
+  end
+
+  defp issue_count(1), do: "1 pendência"
+  defp issue_count(n), do: "#{n} pendências"
+
+  defp form_anchor("handoff"), do: "#authoring-handoffs"
   defp form_anchor("metadata"), do: "#authoring-overview"
   defp form_anchor("mapping"), do: "#authoring-people"
   defp form_anchor("item"), do: "#authoring-items"
   defp form_anchor("interface_page"), do: "#workspace-configuration"
   defp form_anchor("workspace"), do: "#workspace-labels-form"
-  defp form_anchor(_), do: "#template-review"
+  defp form_anchor("advanced"), do: "#advanced-template"
 
+  defp form_label("handoff"), do: "Devolução para correção"
   defp form_label("metadata"), do: "Identificação do processo"
   defp form_label("mapping"), do: "Pessoas e permissões"
   defp form_label("item"), do: "Item em edição"
@@ -970,14 +1422,30 @@ defmodule InstantflowWeb.TemplateLive do
       current_scope={@current_scope}
       navigation={@workspace_navigation}
       unsaved={@unsaved}
+      guard_departure
     >
-      <div :if={@draft} id="workflow-editor">
+      <div
+        :if={@draft}
+        id="workflow-editor"
+        data-default-panel={
+          if @draft.published_version_id, do: "template-review", else: "authoring-overview"
+        }
+      >
+        <div id="editor-navigation-controller" phx-hook="EditorNavigation" phx-update="ignore"></div>
+        <span
+          :if={@diagnostic_focus}
+          id={"publication-focus-#{@diagnostic_focus.sequence}"}
+          phx-mounted={focus_command(@diagnostic_focus.id)}
+        ></span>
         <div class="page-heading" id="authoring-heading">
           <div>
-            <p class="eyebrow">EDITOR DE MODELOS</p><h1>{@draft.definition["name"]}</h1><p>
+            <.link
+              id="editor-back"
+              navigate={~p"/o/#{@current_scope.organization.slug}/modelos"}
+            >Modelos de fluxo</.link><h1>{@draft.definition["name"]}</h1><p>
               Revisão {@draft.revision} · {if @draft.published_version_id,
                 do: "Publicado",
-                else: "Rascunho não publicado"}
+                else: "Rascunho"}
             </p>
             <p id="authoring-save-state" role="status">
               <%= cond do %>
@@ -991,11 +1459,14 @@ defmodule InstantflowWeb.TemplateLive do
                   Sem alterações locais pendentes.
               <% end %>
             </p>
-          </div><.link
-            navigate={~p"/o/#{@current_scope.organization.slug}/modelos"}
-            class="btn"
-            data-confirm={if @unsaved, do: "Descartar alterações não salvas?"}
-          >Todos os modelos</.link>
+          </div>
+          <.link id="editor-open-review" href="#template-review" class="btn">
+            {if @draft.published_version_id, do: "Ver publicação", else: "Revisar publicação"}
+            <span :if={@review_errors != []} class="editor-issue-count">{issue_count(
+              length(@review_errors)
+            )}</span>
+            <.icon name="hero-arrow-right" />
+          </.link>
         </div>
         <section
           :if={map_size(@pending_forms) > 0}
@@ -1006,7 +1477,9 @@ defmodule InstantflowWeb.TemplateLive do
           <h2>Alterações não salvas</h2>
           <p>Salvar um formulário mantém as alterações dos demais.</p>
           <div :for={{name, _params} <- @pending_forms} id={"pending-form-#{name}"}>
-            <.link href={form_anchor(name)}>{form_label(name)}</.link>
+            <.link href={form_anchor(name)} phx-click={if name == "item", do: "resume-item"}>{form_label(
+              name
+            )}</.link>
             <button
               id={"discard-form-#{name}"}
               type="button"
@@ -1017,14 +1490,6 @@ defmodule InstantflowWeb.TemplateLive do
             >Descartar alterações</button>
           </div>
         </section>
-        <nav id="authoring-navigation" class="authoring-navigation" aria-label="Seções do editor">
-          <.link href="#authoring-overview" class="btn">Visão geral</.link>
-          <.link href="#authoring-items" class="btn">Formulário e regras</.link>
-          <.link href="#authoring-stages" class="btn">Etapas e caminhos</.link>
-          <.link href="#authoring-people" class="btn">Pessoas e permissões</.link>
-          <.link href="#workspace-configuration" class="btn">Páginas e visualizações</.link>
-          <.link href="#template-review" class="btn">Revisar e publicar</.link>
-        </nav>
         <section :if={@conflict} id="draft-conflict" role="alert" class="card template-section">
           <h2>O rascunho foi alterado</h2><p>
             A versão salva está na revisão {@conflict.revision}. Suas alterações não foram aplicadas. Compare e copie o que deseja preservar antes de recarregar.
@@ -1046,782 +1511,882 @@ defmodule InstantflowWeb.TemplateLive do
             data-confirm="Suas alterações locais serão descartadas. Recarregar?"
           >Recarregar versão salva</button>
         </section>
-        <div class="template-grid">
-          <section class="card">
-            <h2 id="authoring-overview">Visão geral</h2><.form
-              for={@metadata_form}
-              id="template-metadata"
-              phx-submit="metadata"
-              phx-change="dirty"
-            >
-              <.input field={@metadata_form[:name]} label="Nome" required maxlength="200" /><.input
-                field={@metadata_form[:description]}
-                type="textarea"
-                label="Descrição"
-                maxlength="10000"
-              /><.input
-                field={@metadata_form[:template_version]}
-                label="Versão do autor (ex.: 1.0.0)"
-                required
-                pattern="[0-9]+\.[0-9]+\.[0-9]+"
-              />
-              <button id="save-metadata" class="btn" disabled={@draft.published_version_id != nil}>Salvar identificação</button>
-            </.form>
-          </section>
-          <section class="card">
-            <h2 id="authoring-people">Quem desempenha cada papel</h2><p>
-              Mapear papéis não concede permissões às pessoas. Somente departamentos locais são aceitos.
-            </p><.form
-              for={@mapping_form}
-              id="template-mappings"
-              phx-submit="bindings"
-              phx-change="dirty"
-            >
-              <.input
-                :for={role <- @draft.definition["role_requirements"]}
-                name={"mapping[roles][#{role["key"]}][]"}
-                id={"mapping-role-#{role["key"]}"}
-                type="select"
-                multiple
-                label={role["label"]}
-                options={@local_roles}
-                value={
-                  get_in(@mapping_form.params, ["roles", role["key"]]) ||
-                    @draft.bindings["roles"][role["key"]] || []
-                }
-              />
-              <.input
-                :for={
-                  binding <- Enum.filter(@draft.definition["bindings"], &(&1["type"] == "department"))
-                }
-                name={"mapping[departments][#{binding["key"]}]"}
-                id={"mapping-department-#{binding["key"]}"}
-                type="select"
-                label={binding["label"]}
-                options={@department_options}
-                prompt="Não resolvido"
-                value={
-                  get_in(@mapping_form.params, ["departments", binding["key"]]) ||
-                    @draft.bindings["departments"][binding["key"]]
-                }
-              />
-              <.input
-                :for={
-                  binding <- Enum.filter(@draft.definition["bindings"], &(&1["type"] == "budget"))
-                }
-                name={"mapping[budgets][#{binding["key"]}]"}
-                id={"mapping-budget-#{binding["key"]}"}
-                type="select"
-                label={binding["label"]}
-                options={@budget_options}
-                prompt="Selecione um orçamento local"
-                value={
-                  get_in(@mapping_form.params, ["budgets", binding["key"]]) ||
-                    get_in(@draft.bindings, ["budgets", binding["key"]])
-                }
-              />
-              <.input
-                name="mapping[assignment]"
-                id="mapping-assignment"
-                type="select"
-                label="Departamento de atribuição inicial"
-                options={
-                  Enum.map(
-                    Enum.filter(@draft.definition["bindings"], &(&1["type"] == "department")),
-                    &{&1["label"], &1["key"]}
-                  )
-                }
-                value={
-                  @mapping_form.params["assignment"] ||
-                    @draft.definition["assignment"]["department_binding"]
-                }
-              />
-              <button id="save-mappings" class="btn" disabled={@draft.published_version_id != nil}>Salvar mapeamentos</button>
-            </.form>
-          </section>
-        </div>
-        <section id="authoring-stages" class="card template-section">
-          <h2>Etapas e caminhos</h2><p>
-            Acompanhe o fluxo de cima para baixo. Escolha uma etapa para destacar suas entradas e saídas.
-          </p>
-          <div class="graph-toolbar">
-            <.form for={@graph_form} id="graph-focus-form" phx-change="focus-stage">
-              <.input
-                field={@graph_form[:stage]}
-                type="select"
-                label="Destacar conexões da etapa"
-                options={@stage_options}
-                prompt="Todas as etapas"
-              />
-            </.form>
-            <div class="graph-legend" aria-label="Legenda das conexões">
-              <span><i class="graph-swatch"></i>Avanço</span><span><i class="graph-swatch secondary"></i>Correção e outros caminhos</span>
-            </div>
-          </div>
-          <.workflow_graph graph_width={@graph_width} graph_height={@graph_height} streams={@streams} />
-        </section>
-        <section class="card template-section">
-          <h2 id="authoring-items">Formulário e regras do processo</h2>
-          <.link
-            :if={Instantflow.WorkflowCatalog.Capabilities.enabled?(@draft.definition, "finance")}
-            id="configure-process-budgets"
-            href="#template-finance-account"
-            class="btn"
-          >Configurar contas de orçamento para os vínculos deste processo</.link>
-          <.form for={@picker} id="authoring-picker" phx-submit="pick" phx-change="preview-picker">
-            <div class="template-grid">
-              <.input
-                field={@picker[:collection]}
-                type="select"
-                label="Tipo de item"
-                options={@collection_options}
-                value={@picker.params["collection"] || @collection}
-              />
-              <div hidden={(@picker.params["collection"] || @collection) not in ~w(fields access)}>
-                <.input
-                  field={@picker[:section]}
-                  type="select"
-                  label="Seção (para campos e permissões)"
-                  options={@section_options}
-                  value={@parent}
-                />
-              </div>
-              <div hidden={(@picker.params["collection"] || @collection) != "actions"}>
-                <.input
-                  field={@picker[:transition]}
-                  type="select"
-                  label="Transição (para ações)"
-                  options={@transition_options}
-                  value={@parent}
-                />
-              </div>
-            </div><button
-              id="add-template-item"
-              class="btn"
-              data-confirm={
-                if Map.has_key?(@pending_forms, "item"), do: "Descartar alterações deste item?"
-              }
-            >Preparar novo item</button>
-          </.form>
-          <h3>{if @original, do: "Editar", else: "Adicionar"} {@collection_label}</h3>
-          <p id="selected-item">
-            {@collection_label} {if @parent, do: "· #{@parent}"} {if @original, do: "· #{@original}"}
-          </p>
-          <.form for={@item_form} id="template-item-form" phx-submit="save-item" phx-change="dirty">
-            <div class="template-grid">
-              <div :if={@collection not in ~w(access actions)}>
-                <.input
-                  field={@item_form[:key]}
-                  label="Chave estável"
+        <div id="editor-layout" class="editor-layout">
+          <details
+            id="editor-sections"
+            open
+            phx-mounted={JS.ignore_attributes(["open", "data-show-context"])}
+          >
+            <summary>
+              Seção <span id="editor-section-name" phx-update="ignore">Identificação</span>
+            </summary>
+            <p class="editor-scroll-context">
+              <strong>{@draft.definition["name"]}</strong>
+              <span>{cond do
+                @conflict -> "Conflito de revisão"
+                @unsaved -> "Alterações não salvas"
+                @draft.published_version_id -> "Publicado"
+                true -> "Rascunho salvo"
+              end} · Revisão {@draft.revision}</span>
+            </p>
+            <nav id="authoring-navigation" aria-label="Seções do editor">
+              <.link
+                :for={{id, label} <- @editor_sections}
+                id={"section-link-#{id}"}
+                href={"#" <> id}
+                data-section-name={label}
+              >
+                {label}
+                <span :if={count = @section_errors[id]} class="editor-issue-count">{issue_count(count)}</span>
+              </.link>
+            </nav>
+          </details>
+          <div id="editor-content" class="editor-content">
+            <section id="panel-authoring-overview" data-editor-panel="authoring-overview">
+              <h2 id="authoring-overview" tabindex="-1">Identificação</h2><.form
+                for={@metadata_form}
+                id="template-metadata"
+                phx-submit="metadata"
+                phx-change="dirty"
+              >
+                <.input field={@metadata_form[:name]} label="Nome" required maxlength="200" /><.input
+                  field={@metadata_form[:description]}
+                  type="textarea"
+                  label="Descrição"
+                  maxlength="10000"
+                /><.input
+                  field={@metadata_form[:template_version]}
+                  label="Versão do autor (ex.: 1.0.0)"
                   required
-                  maxlength="64"
-                  pattern="[a-z][a-z0-9_]{0,63}"
-                  readonly={@original != nil}
+                  pattern="[0-9]+\.[0-9]+\.[0-9]+"
                 />
-                <.input field={@item_form[:label]} label="Rótulo" required maxlength="200" />
-              </div>
-              <div :if={@collection == "stages"}>
-                <.input field={@item_form[:initial]} type="checkbox" label="Etapa inicial" /><.input
-                  field={@item_form[:terminal]}
-                  type="checkbox"
-                  label="Etapa final"
-                />
-              </div>
-              <div :if={@collection == "roles"}>
+                <button id="save-metadata" class="btn" disabled={@draft.published_version_id != nil}>Salvar identificação</button>
+              </.form>
+            </section>
+            <section id="panel-authoring-people" data-editor-panel="authoring-people">
+              <h2 id="authoring-people" tabindex="-1">Quem desempenha cada papel</h2><p>
+                Mapear papéis não concede permissões às pessoas. Somente departamentos locais são aceitos.
+              </p><.form
+                for={@mapping_form}
+                id="template-mappings"
+                phx-submit="bindings"
+                phx-change="dirty"
+              >
                 <.input
-                  field={@item_form[:creates]}
-                  type="checkbox"
-                  label="Papel pode criar solicitações"
-                />
-              </div>
-              <div :if={@collection == "communications"} id="communication-authoring">
-                <.input
-                  field={@item_form[:recipient_relationship]}
-                  type="select"
-                  label="Vínculo destinatário"
-                  options={@relationship_options}
-                />
-                <.input
-                  field={@item_form[:message_fields]}
+                  :for={role <- @draft.definition["role_requirements"]}
+                  name={"mapping[roles][#{role["key"]}][]"}
+                  id={"mapping-role-#{role["key"]}"}
                   type="select"
                   multiple
-                  label="Somente estes campos serão compartilhados"
-                  options={@field_options}
+                  label={role["label"]}
+                  options={@local_roles}
+                  value={
+                    get_in(@mapping_form.params, ["roles", role["key"]]) ||
+                      @draft.bindings["roles"][role["key"]] || []
+                  }
                 />
                 <.input
-                  field={@item_form[:manager_roles]}
+                  :for={
+                    binding <-
+                      Enum.filter(@draft.definition["bindings"], &(&1["type"] == "department"))
+                  }
+                  name={"mapping[departments][#{binding["key"]}]"}
+                  id={"mapping-department-#{binding["key"]}"}
                   type="select"
-                  multiple
-                  label="Papéis autorizados a liberar"
-                  options={@role_options}
+                  label={binding["label"]}
+                  options={@department_options}
+                  prompt="Não resolvido"
+                  value={
+                    get_in(@mapping_form.params, ["departments", binding["key"]]) ||
+                      @draft.bindings["departments"][binding["key"]]
+                  }
                 />
                 <.input
-                  field={@item_form[:department_binding]}
-                  label="Chave do departamento vinculado"
+                  :for={
+                    binding <- Enum.filter(@draft.definition["bindings"], &(&1["type"] == "budget"))
+                  }
+                  name={"mapping[budgets][#{binding["key"]}]"}
+                  id={"mapping-budget-#{binding["key"]}"}
+                  type="select"
+                  label={binding["label"]}
+                  options={@budget_options}
+                  prompt="Selecione um orçamento local"
+                  value={
+                    get_in(@mapping_form.params, ["budgets", binding["key"]]) ||
+                      get_in(@draft.bindings, ["budgets", binding["key"]])
+                  }
                 />
                 <.input
-                  field={@item_form[:behavior]}
+                  name="mapping[assignment]"
+                  id="mapping-assignment"
                   type="select"
-                  label="Simulação"
-                  options={Enum.map(~w(success fail_once failure ambiguous), &{&1, &1})}
+                  label="Departamento de atribuição inicial"
+                  options={
+                    Enum.map(
+                      Enum.filter(@draft.definition["bindings"], &(&1["type"] == "department")),
+                      &{&1["label"], &1["key"]}
+                    )
+                  }
+                  value={
+                    @mapping_form.params["assignment"] ||
+                      @draft.definition["assignment"]["department_binding"]
+                  }
                 />
-              </div>
-              <div :if={@collection == "participants"}>
-                <.input
-                  field={@item_form[:kind]}
-                  type="select"
-                  label="Tipo de participante"
-                  options={[
-                    {"Externo", "external"},
-                    {"Solicitante", "requester"},
-                    {"Sujeito", "subject"}
-                  ]}
-                />
-                <.input
-                  field={@item_form[:candidate_roles]}
-                  type="select"
-                  multiple
-                  label="Papéis elegíveis para o relacionamento (sem conceder acesso)"
-                  options={@role_options}
-                />
-                <.input
-                  field={@item_form[:manager_roles]}
-                  type="select"
-                  multiple
-                  label="Papéis que verificam o relacionamento"
-                  options={@role_options}
-                />
-                <.input
-                  field={@item_form[:department_binding]}
-                  label="Chave do departamento verificador"
-                />
-              </div>
-              <div :if={@collection == "sections"}>
-                <.input
-                  field={@item_form[:classification]}
-                  type="select"
-                  label="Classificação"
-                  options={[{"Interna", "internal"}, {"Restrita", "restricted"}]}
-                />
-              </div>
-              <div :if={@collection == "fields"}>
-                <.input
-                  field={@item_form[:type]}
-                  type="select"
-                  label="Tipo do campo"
-                  options={@field_types}
-                /><.input
-                  field={@item_form[:options]}
-                  type="textarea"
-                  label="Opções (uma por linha; apenas para escolhas)"
-                /><.input
-                  field={@item_form[:currency]}
-                  label="Moeda (apenas para dinheiro)"
-                  maxlength="3"
-                /><p>
-                  Referências exigem um relacionamento declarado e verificado. Arquivos exigem envio privado, vínculo autorizado e revisão manual.
-                </p>
-                <.input
-                  field={@item_form[:reference_target]}
-                  type="select"
-                  label="Alvo (apenas para referência de diretório)"
-                  options={[
-                    {"Não configurado", ""},
-                    {"Participante", "participant"},
-                    {"Sujeito autenticado", "subject"}
-                  ]}
-                />
-                <.input
-                  field={@item_form[:reference_relationship]}
-                  label="Chave do relacionamento de referência"
-                />
-                <.input
-                  field={@item_form[:document_reviewers]}
-                  type="select"
-                  multiple
-                  label="Papéis revisores (apenas para documento privado)"
-                  options={@role_options}
-                />
-                <.input
-                  field={@item_form[:document_department]}
-                  label="Chave do departamento revisor do documento"
-                />
-                <.input
-                  field={@item_form[:document_max_bytes]}
-                  type="number"
-                  label="Limite do documento em bytes"
-                  min="1"
-                  max="5242880"
-                />
-                <.input
-                  field={@item_form[:document_media_types]}
-                  type="select"
-                  multiple
-                  label="Formatos do documento"
-                  options={[{"PDF", "application/pdf"}, {"PNG", "image/png"}, {"JPEG", "image/jpeg"}]}
-                />
-              </div>
-              <div :if={@collection == "access"}>
-                <.input field={@item_form[:role]} type="select" label="Papel" options={@role_options} /><.input
-                  field={@item_form[:scope]}
-                  type="select"
-                  label="Escopo"
-                  options={[
-                    {"Próprio solicitante", "requester"},
-                    {"Departamento atribuído", "assigned_department"},
-                    {"Responsável verificado", "guardian"},
-                    {"Participante verificado", "participant"},
-                    {"Pessoa atribuída", "assigned_user"},
-                    {"Departamento fixo do fluxo", "workflow_department"}
-                  ]}
-                /><.input field={@item_form[:read]} type="checkbox" label="Pode ler a seção" /><.input
-                  field={@item_form[:edit_stages]}
-                  type="select"
-                  multiple
-                  label="Etapas que permitem edição"
-                  options={@stage_options}
-                />
-              </div>
-              <.input
-                :if={@collection == "access"}
-                field={@item_form[:relationship]}
-                label="Chave do relacionamento (escopo participante)"
-              />
-              <.input
-                :if={@collection in ["access", "transitions"]}
-                field={@item_form[:department_binding]}
-                label="Chave do departamento local (escopo fixo ou destino da transição)"
-              />
-              <div :if={@collection == "views"}>
-                <.input
-                  field={@item_form[:visibility_roles]}
-                  type="select"
-                  multiple
-                  label="Visibilidade (vazio usa acesso ao registro)"
-                  options={@role_options}
-                />
-                <.input
-                  field={@item_form[:view_filters]}
-                  type="select"
-                  multiple
-                  label="Filtros por campos escalares"
-                  options={@field_options}
-                />
-                <.input
-                  field={@item_form[:sort_field]}
-                  type="select"
-                  label="Ordenar por"
-                  options={[
-                    {"Registro", "id"},
-                    {"Etapa", "stage"},
-                    {"Urgência declarada", "urgency"} | @field_options
-                  ]}
-                />
-                <.input
-                  field={@item_form[:sort_direction]}
-                  type="select"
-                  label="Direção"
-                  options={[{"Crescente", "asc"}, {"Decrescente", "desc"}]}
-                />
-                <.input
-                  field={@item_form[:calendar_field]}
-                  type="select"
-                  label="Data/instante do calendário"
-                  prompt="Não configurado"
-                  options={@field_options}
-                />
-                <.input
-                  field={@item_form[:urgency_field]}
-                  type="select"
-                  label="Campo de urgência"
-                  prompt="Não configurado"
-                  options={@field_options}
-                />
-                <.input
-                  field={@item_form[:urgency_values]}
-                  type="textarea"
-                  label="Urgências em ordem (a primeira é a mais alta)"
-                />
-                <.input
-                  field={@item_form[:assignment_section]}
-                  type="select"
-                  label="Seção com atribuição nominal"
-                  prompt="Não configurado"
-                  options={@section_options}
-                />
-                <.input
-                  field={@item_form[:type]}
-                  type="select"
-                  label="Visualização"
-                  options={[
-                    {"Tabela", "table"},
-                    {"Quadro por etapa", "board"},
-                    {"Calendário", "calendar"},
-                    {"Atribuições", "assignments"}
-                  ]}
-                /><.input
-                  field={@item_form[:columns]}
-                  type="select"
-                  multiple
-                  label="Colunas"
-                  options={[{"Etapa", "stage"} | @field_options]}
-                />
-              </div>
-              <div :if={@collection == "actions"}>
-                <.input
-                  field={@item_form[:type]}
-                  type="select"
-                  label="Ação simulada"
-                  options={[
-                    {"Notificação simulada", "simulate_notification"},
-                    {"Provisionamento simulado", "simulate_provisioning"},
-                    {"Pagamento simulado", "simulate_payment"}
-                  ]}
-                /><.input
-                  field={@item_form[:behavior]}
-                  type="select"
-                  label="Resultado simulado"
-                  options={[
-                    {"Sucesso", "success"},
-                    {"Falha na primeira tentativa", "fail_once"},
-                    {"Falha", "failure"}
-                  ]}
-                />
-              </div>
-              <div :if={@collection == "transitions"}>
-                <.input
-                  field={@item_form[:from]}
-                  type="select"
-                  label="Origem"
-                  options={@stage_options}
-                /><.input
-                  field={@item_form[:to]}
-                  type="select"
-                  label="Destino"
-                  options={@stage_options}
-                /><.input
-                  field={@item_form[:kind]}
-                  type="select"
-                  label="Tipo de transição"
-                  options={[
-                    {"Avançar", "forward"},
-                    {"Pedir correção", "correction"},
-                    {"Reenviar", "resubmission"},
-                    {"Rejeitar", "rejection"},
-                    {"Cancelar", "cancellation"},
-                    {"Reabrir", "reopening"}
-                  ]}
-                /><.input
-                  field={@item_form[:requester_roles]}
-                  type="select"
-                  multiple
-                  label="Papéis do próprio solicitante"
-                  options={@role_options}
-                /><.input
-                  field={@item_form[:department_roles]}
-                  type="select"
-                  multiple
-                  label="Papéis no departamento atribuído"
-                  options={@role_options}
-                /><.input
-                  field={@item_form[:required_fields]}
-                  type="select"
-                  multiple
-                  label="Campos obrigatórios para avançar"
-                  options={@field_options}
-                />
-              </div>
-              <div :if={@collection == "transitions"}>
-                <.input
-                  field={@item_form[:reset_enabled]}
-                  type="checkbox"
-                  label="Invalidação explícita nesta transição"
-                />
-                <.input
-                  field={@item_form[:reset_sections]}
-                  type="select"
-                  multiple
-                  label="Seções a limpar"
-                  options={@section_options}
-                />
-                <.input
-                  field={@item_form[:invalidate_approvals]}
-                  type="select"
-                  multiple
-                  label="Seções de aprovação a invalidar"
-                  options={@section_options}
-                />
-                <.input field={@item_form[:require_reason]} type="checkbox" label="Exigir motivo" /><.input
-                  field={@item_form[:disallow_requester]}
-                  type="checkbox"
-                  label="Impedir aprovação pelo próprio solicitante"
-                /><.input
-                  field={@item_form[:finance_sensitive]}
-                  type="checkbox"
-                  label="Decisão financeira sensível"
-                /><.input
-                  field={@item_form[:history_visibility]}
-                  type="select"
-                  label="Visibilidade do histórico"
-                  options={[{"Participantes", "participants"}, {"Somente atores", "actors"}]}
-                />
-                <.input
-                  field={@item_form[:guard_communication]}
-                  type="select"
-                  label="Comunicação exigida"
-                  prompt="Selecione"
-                  options={@communication_options}
-                />
-                <.input
-                  field={@item_form[:guard_op]}
-                  type="select"
-                  label="Condição para avançar"
-                  options={[
-                    {"Sem condição adicional", ""},
-                    {"Campo preenchido", "present"},
-                    {"Igual", "eq"},
-                    {"Maior que", "gt"},
-                    {"Maior ou igual", "gte"},
-                    {"Menor que", "lt"},
-                    {"Menor ou igual", "lte"},
-                    {"Pertence à lista", "in"},
-                    {"Entrega simulada concluída", "delivery_succeeded"},
-                    {"Comunicação selecionada concluída", "communication_succeeded"},
-                    {"Arquivo disponível", "attachment_ready"},
-                    {"Todas as condições", "all"},
-                    {"Qualquer condição", "any"}
-                  ]}
-                />
-                <.input
-                  field={@item_form[:guard_field]}
-                  type="select"
-                  label="Campo da condição"
-                  options={@field_options}
-                  prompt="Selecione"
-                /><.input
-                  field={@item_form[:guard_value]}
-                  label="Valor (número, true/false, texto ou lista JSON)"
-                /><.input
-                  field={@item_form[:guard_kind]}
-                  type="select"
-                  label="Entrega da condição"
-                  options={[
-                    {"Notificação simulada", "simulate_notification"},
-                    {"Provisionamento simulado", "simulate_provisioning"},
-                    {"Pagamento simulado", "simulate_payment"}
-                  ]}
-                />
-                <details>
-                  <summary>Condições agrupadas (JSON declarativo)</summary><.input
-                    field={@item_form[:guard_json]}
-                    type="textarea"
-                    label="Grupo all/any; máximo de 8 níveis e 20 condições por grupo"
-                  />
-                </details>
-              </div>
-            </div><button
-              id="save-template-item"
-              class="btn primary"
-              disabled={@draft.published_version_id != nil or @conflict != nil}
-              phx-disable-with="Salvando…"
-            >Salvar item no rascunho</button>
-          </.form>
-          <div id="template-items" phx-update="stream" class="template-items">
-            <article :for={{id, item} <- @streams.items} id={id} class="request-row">
-              <div>
-                <small>{item.kind}</small><strong>{item.label}</strong><small>{item.detail}</small>
-              </div>
-              <div :if={item.collection == "stages"} class="flex gap-2">
-                <button
-                  id={"move-up-#{item.id}"}
-                  class="btn"
-                  phx-click="move-stage"
-                  phx-value-key={item.key}
-                  phx-value-direction="up"
-                  aria-label={"Mover #{item.label} para cima"}
-                  disabled={item.first? or @draft.published_version_id != nil}
-                >
-                  Subir
-                </button>
-                <button
-                  id={"move-down-#{item.id}"}
-                  class="btn"
-                  phx-click="move-stage"
-                  phx-value-key={item.key}
-                  phx-value-direction="down"
-                  aria-label={"Mover #{item.label} para baixo"}
-                  disabled={item.last? or @draft.published_version_id != nil}
-                >
-                  Descer
-                </button>
-              </div><button
-                id={"edit-#{item.id}"}
-                class="btn"
-                phx-click="edit"
-                phx-value-collection={item.collection}
-                phx-value-parent={item.parent}
-                phx-value-key={item.key}
-                data-confirm={
-                  if Map.has_key?(@pending_forms, "item"), do: "Descartar alterações deste item?"
-                }
-              >Editar</button><button
-                id={"remove-#{item.id}"}
-                class="btn"
-                phx-click="remove"
-                phx-value-collection={item.collection}
-                phx-value-parent={item.parent}
-                phx-value-key={item.key}
-                disabled={@draft.published_version_id != nil}
-                data-confirm="Remover este item? Referências pendentes impedirão a publicação."
-              >Remover</button>
-            </article>
-          </div>
-        </section>
-        <.workspace_panel
-          pending_forms={@pending_forms}
-          budget_binding_options={@budget_binding_options}
-          close_options={@close_options}
-          communication_options={@communication_options}
-          department_options={@department_options}
-          draft={@draft}
-          field_options={@field_options}
-          finance_account_form={@finance_account_form}
-          interface_blocks={@interface_blocks}
-          interface_page_form={@interface_page_form}
-          interface_pages={@interface_pages}
-          participant_audience_options={@participant_audience_options}
-          role_options={@role_options}
-          transition_options={@transition_options}
-          workspace_form={@workspace_form}
-        />
-        <section class="card template-section" id="template-review">
-          <h2>Revisão antes de publicar</h2><p :for={warning <- @review_warnings}>{warning}</p><div
-            id="publication-errors"
-            role="status"
-          >
-            <p :if={@review_errors != []}>Corrija os pontos abaixo antes de publicar:</p>
-            <p :for={error <- @review_errors}>
-              <.link href={review_error_anchor(error)}>{error}</.link>
-            </p>
-          </div>
-          <.participant_preview_panel
-            draft={@draft}
-            preview={@preview}
-            preview_form={@preview_form}
-            role_options={@role_options}
-            stage_options={@stage_options}
-          />
-          <h3>Comparação com a versão de origem</h3><div id="template-diff" phx-update="stream">
-            <p id="template-diff-empty" class="empty-state">Nenhuma alteração.</p><article
-              :for={{id, change} <- @streams.changes}
-              id={id}
+                <button id="save-mappings" class="btn" disabled={@draft.published_version_id != nil}>Salvar mapeamentos</button>
+              </.form>
+            </section>
+            <section
+              data-editor-panel="authoring-stages"
+              tabindex="-1"
+              id="authoring-stages"
+              class="card template-section"
             >
-              <strong>{change.path}</strong><div class="diff-pair">
-                <pre aria-label="Antes">{json(change.before)}</pre><pre aria-label="Depois">{json(change.after)}</pre>
+              <h2>Etapas e caminhos</h2>
+              <div class="graph-toolbar">
+                <.form for={@graph_form} id="graph-focus-form" phx-change="focus-stage">
+                  <.input
+                    field={@graph_form[:stage]}
+                    type="select"
+                    label="Inspecionar etapa"
+                    options={@stage_options}
+                    prompt="Todas as etapas"
+                  />
+                </.form>
               </div>
-            </article>
-          </div>
-          <h3>Prévia de papéis — somente definição, sem registros reais</h3><div
-            id="role-preview"
-            phx-update="stream"
-          >
-            <article :for={{id, role} <- @streams.roles} id={id} class="role-preview">
-              <h4>{role.label}</h4><p>
-                {if role.creates?,
-                  do: "Pode iniciar solicitações conforme o mapeamento local.",
-                  else: "Não inicia solicitações."}
-              </p><p :for={section <- role.sections}>
-                {section.label} · {classification_label(section.classification)} · {scope_label(
-                  section.scope
-                )} · Leitura: {if section.read?,
-                  do: "sim",
-                  else: "não"} · Edição: {Enum.join(section.edits, ", ")}
-              </p><p :for={transition <- role.transitions}>
-                {transition.label}: {transition.from} → {transition.to} · {scope_label(
-                  transition.scope
-                )}
+              <.workflow_graph
+                graph_width={@graph_width}
+                graph_height={@graph_height}
+                streams={@streams}
+                inspected_stage={@inspected_stage}
+              />
+            </section>
+            <HandoffPanel.panel
+              form={@handoff_form}
+              definition={@draft.definition}
+              mapped_departments={@draft.bindings["departments"] || %{}}
+              department_names={Map.new(@department_options, fn {name, id} -> {id, name} end)}
+              selected={@selected_handoff}
+              preview={@handoff_preview}
+              error={@handoff_error}
+              published={@draft.published_version_id != nil}
+              pending={Map.has_key?(@pending_forms, "handoff")}
+              custom={@handoff_custom}
+            />
+            <section
+              class="card template-section"
+              id="panel-authoring-items"
+              data-editor-panel="authoring-items"
+            >
+              <h2 id="authoring-items" tabindex="-1">Formulário e regras do processo</h2>
+              <details
+                id="item-creation"
+                hidden={@item_open?}
+                phx-mounted={JS.ignore_attributes("open")}
+              >
+                <summary>Adicionar item</summary>
+                <button
+                  :if={is_nil(@draft.published_version_id)}
+                  type="button"
+                  class="btn"
+                  id="new-calendar"
+                  phx-click="new-calendar"
+                  data-confirm={
+                    if Map.has_key?(@pending_forms, "item"),
+                      do: "Descartar as alterações do item atual?"
+                  }
+                >Adicionar calendário</button>
+                <button
+                  :if={is_nil(@draft.published_version_id)}
+                  type="button"
+                  class="btn"
+                  id="new-budget-binding"
+                  phx-click="new-budget-binding"
+                  data-confirm={
+                    if Map.has_key?(@pending_forms, "item"),
+                      do: "Descartar as alterações do item atual?"
+                  }
+                >Adicionar vínculo de orçamento</button>
+                <button
+                  :if={is_nil(@draft.published_version_id)}
+                  type="button"
+                  class="btn"
+                  id="new-private-section"
+                  phx-click="new-private-section"
+                  data-confirm={
+                    if Map.has_key?(@pending_forms, "item"),
+                      do: "Descartar as alterações do item atual?"
+                  }
+                >Adicionar seção privativa por responsável</button>
+                <.link
+                  :if={
+                    Instantflow.WorkflowCatalog.Capabilities.enabled?(@draft.definition, "finance")
+                  }
+                  id="configure-process-budgets"
+                  href="#template-finance-account"
+                  class="btn"
+                >Configurar contas de orçamento para os vínculos deste processo</.link>
+                <.form
+                  for={@picker}
+                  id="authoring-picker"
+                  phx-submit="pick"
+                  phx-change="preview-picker"
+                >
+                  <div class="template-grid">
+                    <.input
+                      field={@picker[:collection]}
+                      type="select"
+                      label="Tipo de item"
+                      options={@collection_options}
+                      value={@picker.params["collection"] || @collection}
+                    />
+                    <div hidden={
+                      (@picker.params["collection"] || @collection) not in ~w(fields access)
+                    }>
+                      <.input
+                        field={@picker[:section]}
+                        type="select"
+                        label="Seção (para campos e permissões)"
+                        options={@section_options}
+                      />
+                    </div>
+                    <div hidden={(@picker.params["collection"] || @collection) != "actions"}>
+                      <.input
+                        field={@picker[:transition]}
+                        type="select"
+                        label="Transição (para ações)"
+                        options={@transition_options}
+                      />
+                    </div>
+                  </div><button
+                    id="add-template-item"
+                    class="btn"
+                    data-confirm={
+                      if Map.has_key?(@pending_forms, "item"), do: "Descartar alterações deste item?"
+                    }
+                  >Preparar novo item</button>
+                </.form>
+              </details>
+              <div id="item-properties" hidden={!@item_open?}>
+                <button
+                  type="button"
+                  class="editor-back-button"
+                  id="browse-items"
+                  phx-click="browse-items"
+                >← Lista de itens</button>
+                <h3 id="selected-item" tabindex="-1">
+                  {if @original,
+                    do: item_label(@draft.definition, @collection, @selected_item, @original),
+                    else: "Adicionar #{@collection_label}"}
+                </h3>
+                <p class="editor-item-meta">
+                  {@collection_label} {if @parent not in [nil, ""], do: "· #{@parent}"} {if @original,
+                    do: "· #{@original}"}
+                </p>
+                <.form
+                  for={@item_form}
+                  id="template-item-form"
+                  phx-submit="save-item"
+                  phx-change="dirty"
+                >
+                  <div class="template-grid">
+                    <div :if={@collection not in ~w(access actions)}>
+                      <.input
+                        field={@item_form[:key]}
+                        label="Chave estável"
+                        required
+                        maxlength="64"
+                        pattern="[a-z][a-z0-9_]{0,63}"
+                        readonly={@original != nil}
+                      />
+                      <.input field={@item_form[:label]} label="Rótulo" required maxlength="200" />
+                    </div>
+                    <div :if={@collection == "bindings"}>
+                      <.input
+                        field={@item_form[:type]}
+                        type="select"
+                        label="Tipo de vínculo"
+                        options={[{"Departamento", "department"}, {"Orçamento", "budget"}]}
+                        disabled={@original != nil}
+                      />
+                      <input
+                        :if={@original}
+                        type="hidden"
+                        name={@item_form[:type].name}
+                        value={@item_form[:type].value}
+                      />
+                      <p :if={@item_form[:type].value == "budget"}>
+                        Depois de salvar o vínculo, selecione a conta local em <.link href="#authoring-people">Pessoas e permissões</.link>.
+                      </p>
+                    </div>
+                    <div :if={@collection == "stages"}>
+                      <.input field={@item_form[:initial]} type="checkbox" label="Etapa inicial" /><.input
+                        field={@item_form[:terminal]}
+                        type="checkbox"
+                        label="Etapa final"
+                      />
+                    </div>
+                    <div :if={@collection == "roles"}>
+                      <.input
+                        field={@item_form[:creates]}
+                        type="checkbox"
+                        label="Papel pode criar solicitações"
+                      />
+                    </div>
+                    <div :if={@collection == "communications"} id="communication-authoring">
+                      <.input
+                        field={@item_form[:recipient_relationship]}
+                        type="select"
+                        label="Vínculo destinatário"
+                        options={@relationship_options}
+                      />
+                      <.input
+                        field={@item_form[:message_fields]}
+                        type="select"
+                        multiple
+                        label="Somente estes campos serão compartilhados"
+                        options={@field_options}
+                      />
+                      <.input
+                        field={@item_form[:manager_roles]}
+                        type="select"
+                        multiple
+                        label="Papéis autorizados a liberar"
+                        options={@actor_options.roles}
+                      />
+                      <.input
+                        field={@item_form[:department_binding]}
+                        label="Chave do departamento vinculado"
+                      />
+                      <.input
+                        field={@item_form[:behavior]}
+                        type="select"
+                        label="Simulação"
+                        options={Enum.map(~w(success fail_once failure ambiguous), &{&1, &1})}
+                      />
+                    </div>
+                    <div :if={@collection == "participants"}>
+                      <.input
+                        field={@item_form[:kind]}
+                        type="select"
+                        label="Tipo de participante"
+                        options={[
+                          {"Externo", "external"},
+                          {"Solicitante", "requester"},
+                          {"Sujeito", "subject"}
+                        ]}
+                      />
+                      <.input
+                        field={@item_form[:candidate_roles]}
+                        type="select"
+                        multiple
+                        label="Papéis elegíveis para o relacionamento (sem conceder acesso)"
+                        options={@actor_options.roles}
+                      />
+                      <.input
+                        field={@item_form[:manager_roles]}
+                        type="select"
+                        multiple
+                        label="Papéis que verificam o relacionamento"
+                        options={@actor_options.roles}
+                      />
+                      <.input
+                        field={@item_form[:department_binding]}
+                        label="Chave do departamento verificador"
+                      />
+                    </div>
+                    <div :if={@collection == "sections"}>
+                      <.input
+                        field={@item_form[:classification]}
+                        type="select"
+                        label="Classificação"
+                        options={[{"Interna", "internal"}, {"Restrita", "restricted"}]}
+                      />
+                    </div>
+                    <InstantflowWeb.AssignmentAuthoringComponents.section
+                      :if={@collection == "sections"}
+                      form={@item_form}
+                      choices={@actor_options}
+                      custom_managers={@custom_assignment_managers}
+                      stages={@stage_options}
+                    />
+                    <div :if={@collection == "fields"}>
+                      <.input
+                        field={@item_form[:type]}
+                        type="select"
+                        label="Tipo do campo"
+                        options={@field_types}
+                      /><.input
+                        field={@item_form[:options]}
+                        type="textarea"
+                        label="Opções (uma por linha; apenas para escolhas)"
+                      /><.input
+                        field={@item_form[:currency]}
+                        label="Moeda (apenas para dinheiro)"
+                        maxlength="3"
+                      /><p>
+                        Referências exigem um relacionamento declarado e verificado. Arquivos exigem envio privado, vínculo autorizado e revisão manual.
+                      </p>
+                      <.input
+                        field={@item_form[:reference_target]}
+                        type="select"
+                        label="Alvo (apenas para referência de diretório)"
+                        options={[
+                          {"Não configurado", ""},
+                          {"Participante", "participant"},
+                          {"Sujeito autenticado", "subject"}
+                        ]}
+                      />
+                      <.input
+                        field={@item_form[:reference_relationship]}
+                        label="Chave do relacionamento de referência"
+                      />
+                      <InstantflowWeb.DocumentAuthoringComponents.review
+                        form={@item_form}
+                        assignment_options={@assignment_options}
+                        role_options={@actor_options.roles}
+                        department_bindings={@actor_options.departments}
+                      />
+                    </div>
+                    <ActorSelectorComponents.section_access
+                      :if={@collection == "access"}
+                      form={@item_form}
+                      choices={@actor_options}
+                      assignments={@assignment_options}
+                      relationships={@relationship_options}
+                      stages={@stage_options}
+                    />
+                    <InstantflowWeb.ViewAuthoringComponents.settings
+                      :if={@collection == "views"}
+                      form={@item_form}
+                      fields={@field_options}
+                      view_fields={@view_fields}
+                      roles={@actor_options.roles}
+                      assignments={@assignment_options}
+                      original={@selected_item}
+                      locked={@draft.published_version_id != nil || @conflict != nil}
+                    />
+                    <div :if={@collection == "actions"}>
+                      <.input
+                        field={@item_form[:type]}
+                        type="select"
+                        label="Ação simulada"
+                        options={[
+                          {"Notificação simulada", "simulate_notification"},
+                          {"Provisionamento simulado", "simulate_provisioning"},
+                          {"Pagamento simulado", "simulate_payment"}
+                        ]}
+                      /><.input
+                        field={@item_form[:behavior]}
+                        type="select"
+                        label="Resultado simulado"
+                        options={[
+                          {"Sucesso", "success"},
+                          {"Falha na primeira tentativa", "fail_once"},
+                          {"Falha", "failure"}
+                        ]}
+                      />
+                    </div>
+                    <div :if={@collection == "transitions"}>
+                      <.input
+                        field={@item_form[:from]}
+                        type="select"
+                        label="Origem"
+                        options={@stage_options}
+                      /><.input
+                        field={@item_form[:to]}
+                        type="select"
+                        label="Destino"
+                        options={@stage_options}
+                      /><.input
+                        field={@item_form[:kind]}
+                        type="select"
+                        label="Tipo de transição"
+                        options={[
+                          {"Avançar", "forward"},
+                          {"Pedir correção", "correction"},
+                          {"Reenviar", "resubmission"},
+                          {"Rejeitar", "rejection"},
+                          {"Cancelar", "cancellation"},
+                          {"Reabrir", "reopening"}
+                        ]}
+                      />
+                      <ActorSelectorComponents.transition_permissions
+                        form={@item_form}
+                        choices={@actor_options}
+                        actors={@selected_item["actors"] || []}
+                        relationships={@relationship_options}
+                        assignments={@assignment_options}
+                      />
+                      <ActorSelectorComponents.selector
+                        field={@item_form[:department_binding]}
+                        choices={@actor_options}
+                        source={:departments}
+                        label="Departamento responsável após a transição"
+                        prompt="Manter o departamento atual"
+                      /><.input
+                        field={@item_form[:required_fields]}
+                        type="select"
+                        multiple
+                        label="Campos obrigatórios para avançar"
+                        options={@field_options}
+                      />
+                    </div>
+                    <InstantflowWeb.BudgetAuthoringComponents.effect
+                      :if={@collection == "transitions"}
+                      form={@item_form}
+                      budgets={@budget_binding_options}
+                      amounts={@amount_options}
+                      quantities={@quantity_options}
+                    />
+                    <div :if={@collection == "transitions"}>
+                      <.input
+                        field={@item_form[:reset_enabled]}
+                        type="checkbox"
+                        label="Invalidação explícita nesta transição"
+                      />
+                      <.input
+                        field={@item_form[:reset_sections]}
+                        type="select"
+                        multiple
+                        label="Seções a limpar"
+                        options={@section_options}
+                      />
+                      <.input
+                        field={@item_form[:invalidate_approvals]}
+                        type="select"
+                        multiple
+                        label="Seções de aprovação a invalidar"
+                        options={@section_options}
+                      />
+                      <.input
+                        field={@item_form[:require_reason]}
+                        type="checkbox"
+                        label="Exigir motivo"
+                        value={if @item_form[:finance_operation].value == "reverse", do: true}
+                        disabled={@item_form[:finance_operation].value == "reverse"}
+                      /><.input
+                        field={@item_form[:disallow_requester]}
+                        type="checkbox"
+                        label="Impedir aprovação pelo próprio solicitante"
+                      /><.input
+                        field={@item_form[:finance_sensitive]}
+                        type="checkbox"
+                        label="Decisão financeira sensível"
+                        value={
+                          if @item_form[:finance_operation].value in ~w(reserve reverse), do: true
+                        }
+                        disabled={@item_form[:finance_operation].value in ~w(reserve reverse)}
+                      /><.input
+                        field={@item_form[:history_visibility]}
+                        type="select"
+                        label="Visibilidade do histórico"
+                        options={[{"Participantes", "participants"}, {"Somente atores", "actors"}]}
+                      />
+                      <InstantflowWeb.GuardAuthoringComponents.condition
+                        form={@item_form}
+                        definition={@draft.definition}
+                        fields={@field_options}
+                        communications={@communication_options}
+                      />
+                    </div>
+                  </div><button
+                    id="save-template-item"
+                    class="btn primary"
+                    disabled={@draft.published_version_id != nil or @conflict != nil}
+                    phx-disable-with="Salvando…"
+                  >Salvar item no rascunho</button>
+                </.form>
+              </div>
+              <div id="item-library" hidden={@item_open?}>
+                <h3 id="item-library-title" tabindex="-1">Itens do modelo</h3>
+                <button
+                  :if={@original || Map.has_key?(@pending_forms, "item")}
+                  id="resume-item"
+                  class="btn"
+                  type="button"
+                  phx-click="resume-item"
+                >Retomar {@collection_label} {@original}</button>
+                <.form
+                  id="item-library-filter"
+                  for={@item_filter}
+                  phx-change="filter-items"
+                  phx-submit="filter-items"
+                >
+                  <.input
+                    field={@item_filter[:collection]}
+                    type="select"
+                    label="Tipo de item"
+                    options={[{"Todos os tipos", ""} | @collection_options]}
+                  />
+                </.form>
+                <p :if={@items_empty?} id="item-library-empty" role="status">
+                  Nenhum item deste tipo no modelo.
+                </p>
+                <div id="template-items" phx-update="stream" class="template-items">
+                  <article :for={{id, item} <- @streams.items} id={id} class="request-row">
+                    <button
+                      id={"edit-#{item.id}"}
+                      class="item-identity"
+                      phx-click="edit"
+                      phx-value-collection={item.collection}
+                      phx-value-parent={item.parent}
+                      phx-value-key={item.key}
+                      data-confirm={
+                        if Map.has_key?(@pending_forms, "item"),
+                          do: "Descartar alterações deste item?"
+                      }
+                    ><small>{item.kind}</small><strong>{item.label}</strong><small>{item.detail}</small></button>
+                    <details class="item-options">
+                      <summary aria-label={"Opções de #{item.label}"}>Opções</summary>
+                      <div :if={item.collection == "stages"} class="flex gap-2">
+                        <button
+                          id={"move-up-#{item.id}"}
+                          class="btn"
+                          phx-click="move-stage"
+                          phx-value-key={item.key}
+                          phx-value-direction="up"
+                          aria-label={"Mover #{item.label} para cima"}
+                          disabled={item.first? or @draft.published_version_id != nil}
+                        >
+                          Subir
+                        </button>
+                        <button
+                          id={"move-down-#{item.id}"}
+                          class="btn"
+                          phx-click="move-stage"
+                          phx-value-key={item.key}
+                          phx-value-direction="down"
+                          aria-label={"Mover #{item.label} para baixo"}
+                          disabled={item.last? or @draft.published_version_id != nil}
+                        >
+                          Descer
+                        </button>
+                      </div><button
+                        id={"remove-#{item.id}"}
+                        class="btn"
+                        phx-click="remove"
+                        phx-value-collection={item.collection}
+                        phx-value-parent={item.parent}
+                        phx-value-key={item.key}
+                        disabled={@draft.published_version_id != nil}
+                        data-confirm="Remover este item? Referências pendentes impedirão a publicação."
+                      >Remover</button>
+                    </details>
+                  </article>
+                </div>
+              </div>
+            </section>
+            <.workspace_panel
+              pending_forms={@pending_forms}
+              budget_binding_options={@budget_binding_options}
+              close_options={@close_options}
+              communication_options={@communication_options}
+              department_options={@department_options}
+              draft={@draft}
+              field_options={@field_options}
+              finance_account_form={@finance_account_form}
+              interface_blocks={@interface_blocks}
+              interface_page_form={@interface_page_form}
+              interface_pages={@interface_pages}
+              participant_audience_options={@participant_audience_options}
+              role_options={@actor_options.roles}
+              transition_options={@transition_options}
+              workspace_form={@workspace_form}
+            />
+            <section
+              data-editor-panel="template-review"
+              tabindex="-1"
+              class="card template-section"
+              id="template-review"
+            >
+              <h2>Revisão antes de publicar</h2><p :for={warning <- @review_warnings}>{warning}</p><div
+                id="publication-errors"
+                role="status"
+              >
+                <p :if={@review_errors != []}>Corrija os pontos abaixo antes de publicar:</p>
+                <p :for={{error, index} <- Enum.with_index(@review_errors)}>
+                  <.link href={"#" <> error.id} phx-click="publication-error" phx-value-index={index}>{error.message}</.link>
+                </p>
+              </div>
+              <p id="publication-availability" role="status">
+                <%= cond do %>
+                  <% @draft.published_version_id != nil -> %>
+                    <strong id="published-version" data-version-id={@draft.published_version_id}>Versão {@published_number} publicada.</strong>
+                    Clone-a na lista de modelos para continuar editando.
+                  <% @conflict != nil -> %>
+                    Resolva o conflito de revisão antes de publicar.
+                  <% @unsaved -> %>
+                    Salve ou descarte cada formulário pendente antes de publicar.
+                  <% @review_errors != [] -> %>
+                    A publicação ficará disponível após corrigir os pontos da revisão.
+                  <% true -> %>
+                    Pronto para revisar e confirmar a publicação.
+                <% end %>
               </p>
-            </article>
+              <.link
+                :if={@published_workspace?}
+                id="open-published-process"
+                class="btn primary"
+                navigate={~p"/o/#{@current_scope.organization.slug}/processos/#{@draft.workflow_id}"}
+              >Abrir processo publicado</.link>
+              <p
+                :if={@draft.published_version_id && !@published_workspace?}
+                id="published-process-handoff"
+              >
+                A equipe com acesso pode abrir o processo em Processos.
+              </p>
+              <button
+                :if={@first_record == :record}
+                type="button"
+                id="start-published-record"
+                class="btn"
+                phx-click="start-published-record"
+                phx-disable-with="Iniciando…"
+              >Iniciar registro</button>
+              <.link
+                :if={match?({:service, _}, @first_record)}
+                id="start-published-service"
+                class="btn"
+                navigate={elem(@first_record, 1)}
+              >Preparar atendimento</.link>
+              <p :if={@draft.published_version_id} id="published-requesters">
+                Quem pode iniciar registros · {Enum.join(@published_requesters, ", ")}.
+              </p>
+              <p
+                :if={@draft.published_version_id && @published_reviewers != []}
+                id="published-reviewers"
+              >
+                Encaminhe a análise a {Enum.join(@published_reviewers, ", ")}. A etapa e a atribuição do registro determinam quem pode agir.
+              </p>
+              <button
+                id="publish-template"
+                class="btn primary"
+                phx-click="review-publication"
+                disabled={
+                  @draft.published_version_id != nil or @review_errors != [] or @unsaved or
+                    @conflict != nil
+                }
+              >Publicar versão revisada</button>
+              <section
+                :if={@publication_confirmation}
+                id="publication-confirmation"
+                role="group"
+                aria-labelledby="publication-confirmation-title"
+                class="card"
+              >
+                <h3 id="publication-confirmation-title">Confirmar publicação</h3>
+                <p>
+                  Publicar a definição e os mapeamentos revisados? Solicitações existentes manterão suas versões.
+                </p>
+                <dl id="publication-audience">
+                  <dt>Quem pode iniciar registros</dt><dd>
+                    {Enum.join(@published_requesters, ", ")}
+                  </dd>
+                  <dt :if={@published_reviewers != []}>Papéis de análise</dt>
+                  <dd :if={@published_reviewers != []}>{Enum.join(@published_reviewers, ", ")}</dd>
+                </dl>
+                <button
+                  id="confirm-publish-template"
+                  class="btn primary"
+                  phx-click="publish"
+                  disabled={
+                    @draft.published_version_id != nil or @review_errors != [] or @unsaved or
+                      @conflict != nil
+                  }
+                  phx-disable-with="Publicando…"
+                >Confirmar publicação</button>
+                <button id="cancel-publish-template" class="btn" phx-click="cancel-publication">Continuar revisão</button>
+              </section>
+              <details id="review-participants" class="review-disclosure">
+                <summary>Prévia de participação</summary>
+
+                <.participant_preview_panel
+                  draft={@draft}
+                  preview={@preview}
+                  preview_form={@preview_form}
+                  role_options={@actor_options.roles}
+                  stage_options={@stage_options}
+                />
+              </details>
+              <details id="review-changes" class="review-disclosure">
+                <summary>Comparação com a versão de origem <span>({@change_count})</span></summary><div
+                  id="template-diff"
+                  phx-update="stream"
+                >
+                  <p id="template-diff-empty" class="empty-state">Nenhuma alteração.</p><article
+                    :for={{id, change} <- @streams.changes}
+                    id={id}
+                  >
+                    <strong>{change.path}</strong><div class="diff-pair">
+                      <pre aria-label="Antes">{json(change.before)}</pre><pre aria-label="Depois">{json(change.after)}</pre>
+                    </div>
+                  </article>
+                </div>
+              </details>
+              <details id="review-roles" class="review-disclosure">
+                <summary>Prévia de papéis</summary><div
+                  id="role-preview"
+                  phx-update="stream"
+                >
+                  <article :for={{id, role} <- @streams.roles} id={id} class="role-preview">
+                    <h4>{role.label}</h4><p>
+                      {if role.creates?,
+                        do: "Pode iniciar solicitações conforme o mapeamento local.",
+                        else: "Não inicia solicitações."}
+                    </p><p :for={section <- role.sections}>
+                      {section.label} · {classification_label(section.classification)} · {scope_label(
+                        section.scope
+                      )} · Leitura: {if section.read?,
+                        do: "sim",
+                        else: "não"} · Edição: {Enum.join(section.edits, ", ")}
+                    </p><p :for={transition <- role.transitions}>
+                      {transition.label}: {transition.from} → {transition.to} · {scope_label(
+                        transition.scope
+                      )}
+                    </p>
+                  </article>
+                </div>
+              </details>
+              <button id="export-draft" class="btn" phx-click="export">Revisar exportação do rascunho</button>
+              <section :if={@export} id="draft-export-preview" class="card template-section">
+                <h2>Exportação: {@export.status}</h2><p>
+                  Somente a definição. Rótulos e regras podem revelar práticas internas; revise antes de compartilhar.
+                </p><p>SHA-256: <code>{@export.digest}</code></p><pre id="draft-export-json">{@export.json}</pre><a
+                  id="download-draft"
+                  class="btn"
+                  href={"data:application/json;charset=utf-8," <> URI.encode(@export.json, &URI.char_unreserved?/1)}
+                  download="modelo-rascunho.json"
+                >Baixar rascunho revisado</a>
+              </section>
+            </section>
+            <section
+              id="advanced-template"
+              data-editor-panel="advanced-template"
+              tabindex="-1"
+              class="card template-section"
+            >
+              <h2>Definição completa (JSON declarativo)</h2><p>
+                Todos os recursos do modelo podem ser revisados aqui. Código executável e propriedades desconhecidas são rejeitados.
+              </p><.form
+                for={@advanced_form}
+                id="advanced-template-form"
+                phx-submit="advanced"
+                phx-change="dirty"
+              >
+                <.input
+                  field={@advanced_form[:json]}
+                  type="textarea"
+                  label="Definição"
+                  maxlength="1048576"
+                /><button
+                  id="save-advanced-template"
+                  class="btn"
+                  disabled={@draft.published_version_id != nil}
+                >Validar e salvar rascunho</button>
+              </.form>
+            </section>
           </div>
-          <p id="publication-availability" role="status">
-            <%= cond do %>
-              <% @draft.published_version_id != nil -> %>
-                Esta versão já está publicada. Clone-a na lista de modelos para continuar editando.
-              <% @conflict != nil -> %>
-                Resolva o conflito de revisão antes de publicar.
-              <% @unsaved -> %>
-                Salve ou descarte cada formulário pendente antes de publicar.
-              <% @review_errors != [] -> %>
-                A publicação ficará disponível após corrigir os pontos da revisão.
-              <% true -> %>
-                Pronto para revisar e confirmar a publicação.
-            <% end %>
-          </p>
-          <button
-            id="publish-template"
-            class="btn primary"
-            phx-click="review-publication"
-            disabled={
-              @draft.published_version_id != nil or @review_errors != [] or @unsaved or
-                @conflict != nil
-            }
-          >Publicar versão revisada</button>
-          <section
-            :if={@publication_confirmation}
-            id="publication-confirmation"
-            role="group"
-            aria-labelledby="publication-confirmation-title"
-            class="card"
-          >
-            <h3 id="publication-confirmation-title">Confirmar publicação</h3>
-            <p>
-              Publicar a definição e os mapeamentos revisados? Solicitações existentes manterão suas versões.
-            </p>
-            <button
-              id="confirm-publish-template"
-              class="btn primary"
-              phx-click="publish"
-              disabled={
-                @draft.published_version_id != nil or @review_errors != [] or @unsaved or
-                  @conflict != nil
-              }
-              phx-disable-with="Publicando…"
-            >Confirmar publicação</button>
-            <button id="cancel-publish-template" class="btn" phx-click="cancel-publication">Continuar revisão</button>
-          </section>
-          <button id="export-draft" class="btn" phx-click="export">Revisar exportação do rascunho</button>
-        </section>
-        <section :if={@export} id="draft-export-preview" class="card template-section">
-          <h2>Exportação: {@export.status}</h2><p>
-            Somente a definição. Rótulos e regras podem revelar práticas internas; revise antes de compartilhar.
-          </p><p>SHA-256: <code>{@export.digest}</code></p><pre id="draft-export-json">{@export.json}</pre><a
-            id="download-draft"
-            class="btn"
-            href={"data:application/json;charset=utf-8," <> URI.encode(@export.json, &URI.char_unreserved?/1)}
-            download="modelo-rascunho.json"
-          >Baixar rascunho revisado</a>
-        </section>
-        <details class="card template-section">
-          <summary>Definição completa (JSON declarativo)</summary><p>
-            Todos os recursos do modelo podem ser revisados aqui. Código executável e propriedades desconhecidas são rejeitados.
-          </p><.form
-            for={@advanced_form}
-            id="advanced-template-form"
-            phx-submit="advanced"
-            phx-change="dirty"
-          >
-            <.input
-              field={@advanced_form[:json]}
-              type="textarea"
-              label="Definição"
-              maxlength="1048576"
-            /><button
-              id="save-advanced-template"
-              class="btn"
-              disabled={@draft.published_version_id != nil}
-            >Validar e salvar rascunho</button>
-          </.form>
-        </details>
+        </div>
       </div>
     </Layouts.app>
     """

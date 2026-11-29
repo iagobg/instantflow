@@ -3,7 +3,7 @@ defmodule InstantflowWeb.RecordNavigation do
   use InstantflowWeb, :verified_routes
 
   def context(value) when is_map(value) do
-    scalar(value, ~w(view page_key view_page))
+    scalar(value, ~w(source view page_key view_page ticket_search search_page focus_ticket))
     |> Map.put("filters", filters(value["filters"]))
     |> Enum.reject(fn {_, v} -> v in ["", %{}] end)
     |> Map.new()
@@ -23,6 +23,27 @@ defmodule InstantflowWeb.RecordNavigation do
 
   def with_context(path, context),
     do: path <> "?" <> Plug.Conn.Query.encode(%{"context" => context(context)})
+
+  def queue_params(params) do
+    scalar(params, ~w(query stage page view view_page focus_ticket))
+    |> Enum.reject(fn {key, value} ->
+      value == "" or (key in ~w(page view_page) and value == "1")
+    end)
+    |> Map.new()
+  end
+
+  def queue_path(scope, params) do
+    ~p"/o/#{scope.organization.slug}/solicitacoes?#{queue_params(params)}"
+  end
+
+  def return_path(scope, _workflow_id, %{"source" => "queue"} = context) do
+    params =
+      Map.merge(context["filters"] || %{}, Map.take(context, ~w(view view_page focus_ticket)))
+
+    queue_path(scope, params)
+  end
+
+  def return_path(scope, workflow_id, context), do: process_path(scope, workflow_id, context)
 
   def process_path(scope, workflow_id, context) do
     path =

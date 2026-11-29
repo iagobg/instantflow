@@ -7,8 +7,9 @@ defmodule Instantflow.Operations.ReadModel do
   @page_size 25
   @batch_page_size 10
 
-  def products(workflow_id, params) do
+  def products(workflow_id, params, active_only? \\ false) do
     query = from p in Product, where: p.workflow_id == ^workflow_id
+    query = if active_only?, do: where(query, [p], p.active), else: query
     query = search(query, params["products_query"], :product)
     page(query, params["products_page"], @page_size, asc: :category, asc: :name, asc: :id)
   end

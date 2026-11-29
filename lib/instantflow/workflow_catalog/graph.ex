@@ -1,163 +1,233 @@
 defmodule Instantflow.WorkflowCatalog.Graph do
-  @moduledoc "Deterministic layered diagram with separate lanes for return and cancellation paths."
-  @node_width 220
-  @node_height 68
-  @column_gap 70
-  @row_gap 120
+  @moduledoc "Deterministic stage layout with a forward path and labeled return or bypass routes."
+  alias Instantflow.WorkflowCatalog.Graph.Routes
+
+  @width 220
+  @height 76
+  @column_gap 80
+  @margin 18
 
   def layout(definition, focus \\ "") do
-    stages = definition["stages"]
-    transitions = definition["transitions"]
+    stages = definition["stages"] || []
+    ids = MapSet.new(stages, & &1["key"])
 
-    if stages == [] do
-      %{nodes: [], edges: [], width: 600, height: 160}
-    else
-      layout_stages(stages, transitions, focus)
+    edges =
+      for edge <- definition["transitions"] || [],
+          edge["from"] in ids and edge["to"] in ids do
+        %{
+          id: edge["key"],
+          from: edge["from"],
+          to: edge["to"],
+          kind: edge["kind"],
+          label: edge["label"] || "",
+          label_lines: lines(edge["label"] || "", 148, 12)
+        }
+      end
+
+    case stages do
+      [] -> %{nodes: [], edges: [], width: 600, height: 160}
+      _ -> arrange(stages, edges, focus)
     end
   end
 
-  defp layout_stages(stages, transitions, focus) do
-    initial = Enum.find(stages, & &1["initial"]) || hd(stages)
-    forward = Enum.reject(transitions, &(&1["kind"] in ~w(cancellation resubmission reopening)))
-    ranks = rank([{initial["key"], 0}], forward, %{})
-    last_rank = (ranks |> Map.values() |> Enum.max(fn -> 0 end)) + 1
-    ranks = Map.new(stages, &{&1["key"], Map.get(ranks, &1["key"], last_rank)})
+  defp arrange(stages, edges, focus) do
+    first = Enum.find(stages, & &1["initial"]) || hd(stages)
+    ranks = ranks(stages, edges, first["key"])
+    main = edges |> Enum.filter(&(&1.kind == "forward")) |> Enum.group_by(& &1.from)
+    {spine, _} = visit(first["key"], main, {MapSet.new(), []})
 
-    main_stages =
-      rank([{initial["key"], 0}], Enum.filter(transitions, &(&1["kind"] == "forward")), %{})
-
-    levels = stages |> Enum.group_by(&ranks[&1["key"]]) |> Enum.sort()
-    columns = levels |> Enum.map(fn {_, list} -> length(list) end) |> Enum.max()
-
-    returns =
-      Enum.filter(
-        transitions,
-        &(&1["kind"] != "cancellation" and Map.has_key?(ranks, &1["to"]) and
-            Map.has_key?(ranks, &1["from"]) and ranks[&1["to"]] <= ranks[&1["from"]])
-      )
-
-    detours =
-      Enum.filter(
-        transitions,
-        &(&1["kind"] == "cancellation" or
-            (Map.has_key?(ranks, &1["to"]) and Map.has_key?(ranks, &1["from"]) and
-               ranks[&1["to"]] > ranks[&1["from"]] + 1))
-      )
-
-    related =
-      transitions
-      |> Enum.filter(&(&1["from"] == focus or &1["to"] == focus))
-      |> Enum.flat_map(&[&1["from"], &1["to"]])
+    neighbors =
+      edges
+      |> Enum.filter(&(&1.from == focus or &1.to == focus))
+      |> Enum.flat_map(&[&1.from, &1.to])
       |> MapSet.new()
       |> MapSet.put(focus)
 
-    left = 70 + length(returns) * 24
+    incoming = Enum.group_by(edges, & &1.to, & &1.from)
+
+    # Keep downward branches close to their predecessors. The author’s stage
+    # order breaks ties and forward stages retain the first column.
+    {rows, _} =
+      stages
+      |> Enum.group_by(&ranks[&1["key"]])
+      |> Enum.sort()
+      |> Enum.map_reduce(%{}, fn {_, row}, columns ->
+        sorted =
+          Enum.sort_by(row, fn stage ->
+            key = stage["key"]
+
+            parents =
+              for id <- Map.get(incoming, key, []),
+                  ranks[id] < ranks[key],
+                  col = columns[id],
+                  do: col
+
+            center = if parents == [], do: 0, else: Enum.sum(parents) / length(parents)
+            {key not in spine, center}
+          end)
+
+        updated = sorted |> Enum.map(& &1["key"]) |> Enum.with_index() |> Map.new()
+        {sorted, Map.merge(columns, updated)}
+      end)
 
     nodes =
-      Enum.flat_map(levels, fn {level, list} ->
-        list
-        |> Enum.sort_by(&(not Map.has_key?(main_stages, &1["key"])))
-        |> Enum.with_index()
-        |> Enum.map(fn {stage, index} ->
-          %{
-            id: stage["key"],
-            label: stage["label"],
-            initial: stage["initial"],
-            terminal: stage["terminal"],
-            x: left + index * (@node_width + @column_gap),
-            y: 44 + level * (@node_height + @row_gap),
-            focused?: focus == stage["key"],
-            dimmed?: focus != "" and not MapSet.member?(related, stage["key"])
-          }
-        end)
-      end)
+      for {row, rank} <- Enum.with_index(rows), {stage, col} <- Enum.with_index(row) do
+        id = stage["key"]
+        label = stage["label"] || id
+
+        %{
+          id: id,
+          label: label,
+          lines: lines(label, @width - 32, 15),
+          width: @width,
+          height: @height,
+          rank: rank,
+          col: col,
+          last_col: length(row) - 1,
+          initial: stage["initial"],
+          terminal: stage["terminal"],
+          focused?: id == focus,
+          dimmed?: focus != "" and id not in neighbors
+        }
+      end
 
     positions = Map.new(nodes, &{&1.id, &1})
-    right = left + columns * (@node_width + @column_gap) - @column_gap
+    routes = Routes.plan(edges, positions)
+    {left, right} = Routes.margins(routes)
 
-    edges =
-      transitions
-      |> Enum.with_index()
-      |> Enum.flat_map(fn {t, index} ->
-        with %{x: _, y: _} = source <- positions[t["from"]],
-             %{x: _, y: _} = target <- positions[t["to"]] do
-          outgoing =
-            Enum.filter(transitions, &(&1["from"] == t["from"] and &1["kind"] != "cancellation"))
+    {positions, bottom} =
+      Enum.map_reduce(Enum.with_index(rows), @margin, fn {row, rank}, y ->
+        next = y + @height + Routes.gap(routes, rank)
 
-          incoming =
-            Enum.filter(transitions, &(&1["to"] == t["to"] and &1["kind"] != "cancellation"))
-
-          sx = port(source.x, outgoing, t)
-          tx = port(target.x, incoming, t)
-          sy = source.y + @node_height
-          ty = target.y
-          secondary? = t["kind"] != "forward"
-
-          {path, label_x, label_y, anchor} =
-            cond do
-              t["kind"] == "cancellation" or target.y - source.y > @node_height + @row_gap ->
-                slot = Enum.find_index(detours, &(&1["key"] == t["key"]))
-                lane = right + 44 + slot * 28
-                y1 = sy + 24
-                tx = target.x + round(@node_width * (slot + 1) / (length(detours) + 1))
-
-                {"M #{source.x + @node_width - 18} #{sy} V #{y1} H #{lane} V #{ty - 24} H #{tx} V #{ty}",
-                 source.x + @node_width + 14, y1 - 8, "start"}
-
-              target.y <= source.y ->
-                slot = Enum.find_index(returns, &(&1["key"] == t["key"]))
-                lane = 24 + slot * 24
-
-                {"M #{source.x + 18} #{sy} V #{sy + 24} H #{lane} V #{ty - 24} H #{target.x + 18} V #{ty}",
-                 lane + 10, sy + 16, "start"}
-
-              true ->
-                middle = sy + 42 + rem(index, 3) * 28
-
-                {"M #{sx} #{sy} V #{middle} H #{tx} V #{ty}",
-                 if(sx == tx, do: sx + 12, else: (sx + tx) / 2), middle - 10,
-                 if(sx == tx, do: "start", else: "middle")}
-            end
-
-          [
-            %{
-              id: t["key"],
-              label: t["label"],
-              path: path,
-              label_x: label_x,
-              label_y: label_y,
-              anchor: anchor,
-              secondary?: secondary?,
-              dimmed?: focus != "" and t["from"] != focus and t["to"] != focus,
-              title: "#{source.label} → #{target.label}: #{t["label"]}"
-            }
-          ]
-        else
-          _ -> []
-        end
+        {Enum.map(row, fn stage ->
+           node = positions[stage["key"]]
+           Map.merge(node, %{x: left + @margin + node.col * (@width + @column_gap), y: y})
+         end), next}
       end)
+
+    nodes = List.flatten(positions)
+    boundary = nodes |> Enum.map(&(&1.x + @width)) |> Enum.max()
+    geometry = Routes.draw(routes, Map.new(nodes, &{&1.id, &1}), left + @margin, boundary, focus)
+    height = max(bottom, geometry.label_bottom + @margin)
 
     %{
       nodes: nodes,
-      edges: edges,
-      width: max(right + 90 + length(detours) * 28, 600),
-      height: Enum.max_by(nodes, & &1.y).y + @node_height + 44
+      edges: geometry.edges,
+      width: max(boundary + right + @margin, geometry.label_right + @margin),
+      height: height
     }
   end
 
-  defp port(x, edges, transition) do
-    index = Enum.find_index(edges, &(&1["key"] == transition["key"])) || 0
-    x + round(@node_width * (index + 1) / (length(edges) + 1))
+  # Longest paths in forward traversal order preserve intermediate work when
+  # a workflow also offers a shortcut. An edge back to an ancestor is a return.
+  defp ranks(stages, edges, first) do
+    forward =
+      edges
+      |> Enum.reject(&(&1.kind in ~w(cancellation resubmission reopening)))
+      |> Enum.sort_by(&(&1.kind != "forward"))
+      |> Enum.group_by(& &1.from)
+
+    keys = [first | Enum.map(stages, & &1["key"])]
+
+    Enum.reduce(keys, {%{}, MapSet.new()}, fn key, {ranked, visited} ->
+      {visited, order} = visit(key, forward, {visited, []})
+
+      case order do
+        [] ->
+          {ranked, visited}
+
+        _ ->
+          index = order |> Enum.with_index() |> Map.new()
+
+          start =
+            if map_size(ranked) == 0 do
+              0
+            else
+              # A cancellation-only sink can share the row of the furthest stage that reaches it.
+              edges
+              |> Enum.filter(&(&1.to == key && Map.has_key?(ranked, &1.from)))
+              |> Enum.map(&max(1, ranked[&1.from]))
+              |> Enum.max(fn -> Enum.max(Map.values(ranked)) + 1 end)
+            end
+
+          result =
+            Enum.reduce(order, Map.put(ranked, key, start), fn id, acc ->
+              Enum.reduce(Map.get(forward, id, []), acc, fn edge, acc ->
+                if Map.get(index, edge.to, -1) > index[id] do
+                  Map.update(acc, edge.to, acc[id] + 1, &max(&1, acc[id] + 1))
+                else
+                  acc
+                end
+              end)
+            end)
+
+          {result, visited}
+      end
+    end)
+    |> elem(0)
   end
 
-  defp rank([], _, visited), do: visited
-
-  defp rank([{key, level} | rest], edges, visited) do
-    if Map.has_key?(visited, key) do
-      rank(rest, edges, visited)
+  defp visit(id, edges, {seen, order}) do
+    if id in seen do
+      {seen, order}
     else
-      next = for edge <- edges, edge["from"] == key, do: {edge["to"], level + 1}
-      rank(rest ++ next, edges, Map.put(visited, key, level))
+      {seen, order} =
+        Enum.reduce(Map.get(edges, id, []), {MapSet.put(seen, id), order}, fn edge, state ->
+          visit(edge.to, edges, state)
+        end)
+
+      {seen, [id | order]}
     end
+  end
+
+  # Use conservative font advances for mixed case, wide glyphs and unbroken identifiers.
+  # The full published name remains in the accessible title and inspection view.
+  defp lines(text, width, size) do
+    {first, rest} = take_line(String.graphemes(String.trim(text)), width, size)
+
+    case rest do
+      [] ->
+        [first]
+
+      _ ->
+        {second, remainder} = take_line(rest, width, size)
+
+        if remainder == [] do
+          [first, second]
+        else
+          {last, _} = take_line(String.graphemes(second), width - size, size)
+          [first, last <> "…"]
+        end
+    end
+  end
+
+  defp take_line(chars, width, size) do
+    {fit, rest} = Enum.split(chars, count_fit(chars, width / size, 0))
+
+    {line, rest} =
+      if rest != [] && List.first(rest) != " " && " " in fit do
+        last_space = length(fit) - Enum.find_index(Enum.reverse(fit), &(&1 == " ")) - 1
+        {line, tail} = Enum.split(fit, last_space + 1)
+        {line, tail ++ rest}
+      else
+        {fit, rest}
+      end
+
+    {line |> Enum.join() |> String.trim(), Enum.drop_while(rest, &(&1 == " "))}
+  end
+
+  defp count_fit([], _, count), do: count
+
+  defp count_fit([c | rest], room, count) do
+    advance =
+      cond do
+        c in [" ", "i", "j", "l", "I", ".", ",", ":", ";", "!"] -> 0.36
+        c in ~w(m w M W @) -> 1.0
+        c =~ ~r/^[\p{Ll}\d-]/u -> 0.65
+        c =~ ~r/^\p{Lu}/u -> 0.78
+        true -> 1.0
+      end
+
+    if room < advance, do: count, else: count_fit(rest, room - advance, count + 1)
   end
 end
