@@ -1,13 +1,15 @@
 {
   "format_version": "1.0",
   "template_key": "incident",
-  "template_version": "1.0.0",
+  "template_version": "1.1.0",
   "locale": "pt-BR",
   "name": "Registro de ocorrências",
   "description": "Triagem restrita com orientação atribuída e comunicação curada simulada.",
   "capabilities": [
     "core",
-    "documents"
+    "documents",
+    "participants",
+    "communications"
   ],
   "role_requirements": [
     {
@@ -21,6 +23,10 @@
     {
       "key": "counselor",
       "label": "Orientação atribuída"
+    },
+    {
+      "key": "recipient",
+      "label": "Responsável familiar"
     }
   ],
   "sections": [
@@ -194,13 +200,8 @@
       ],
       "fields": [
         {
-          "key": "recipient",
-          "label": "Responsável fictício / referência do contato",
-          "type": "short_text"
-        },
-        {
           "key": "message",
-          "label": "Mensagem pública curada; não copie notas privadas",
+          "label": "Mensagem para a família",
           "type": "long_text"
         }
       ]
@@ -297,7 +298,7 @@
     },
     {
       "key": "communicate",
-      "label": "Registrar comunicação simulada",
+      "label": "Preparar comunicado à família",
       "from": "followup",
       "to": "communication",
       "actors": [
@@ -309,17 +310,11 @@
       ],
       "required_fields": [
         "discipline.resolution",
-        "communication.recipient",
         "communication.message"
       ],
       "require_reason": false,
       "kind": "forward",
-      "actions": [
-        {
-          "type": "simulate_notification",
-          "behavior": "fail_once"
-        }
-      ],
+      "actions": [],
       "guard": null,
       "history_visibility": "actors"
     },
@@ -343,8 +338,8 @@
       "kind": "forward",
       "actions": [],
       "guard": {
-        "op": "delivery_succeeded",
-        "kind": "simulate_notification"
+        "op": "communication_succeeded",
+        "communication": "resolution_notice"
       },
       "history_visibility": "actors"
     },
@@ -466,6 +461,48 @@
           "records"
         ]
       }
-    ]
-  }
+    ],
+    "access": {
+      "view": [
+        "teacher",
+        "dean",
+        "counselor"
+      ]
+    }
+  },
+  "participants": [
+    {
+      "key": "contact",
+      "label": "Responsável familiar verificado",
+      "kind": "external",
+      "candidate_roles": [
+        "recipient"
+      ],
+      "managers": [
+        {
+          "role": "dean",
+          "scope": "workflow_department",
+          "department_binding": "dean_department"
+        }
+      ]
+    }
+  ],
+  "communications": [
+    {
+      "key": "resolution_notice",
+      "label": "Comunicado de resolução",
+      "recipient_relationship": "contact",
+      "fields": [
+        "communication.message"
+      ],
+      "release_actors": [
+        {
+          "role": "dean",
+          "scope": "workflow_department",
+          "department_binding": "dean_department"
+        }
+      ],
+      "behavior": "fail_once"
+    }
+  ]
 }

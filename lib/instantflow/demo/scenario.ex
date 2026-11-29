@@ -62,6 +62,7 @@ defmodule Instantflow.Demo.Scenario do
 
         cond do
           is_nil(latest) or Retirement.retired?(latest.id) or
+            Instantflow.Examples.upgradeable?(workflow_key, latest, bindings) or
               (not is_nil(upgrade_from) and latest.definition == upgrade_from and
                  latest.bindings == bindings) ->
             ok!(
@@ -142,6 +143,7 @@ defmodule Instantflow.Demo.Scenario do
               WorkflowRuntime.command(actor, %{
                 "operation" => "create",
                 "workflow_id" => version.workflow_id,
+                "expected_version_id" => version.id,
                 "key" => key
               })
             )

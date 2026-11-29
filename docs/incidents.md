@@ -8,6 +8,8 @@ the uploader cannot review their own file. The following description records
 the original screen behavior. See the [current checkpoint](sprint11-retirement-checkpoint.md)
 for replacement and preservation evidence.
 
+The current school installer publishes an incident workflow with a verified family contact and an in-app inbox. The dean releases the family message and can close the case after successful simulated delivery. The school demo guide includes the accounts and steps for presenting both sides. [School incident walkthrough](school-demo.md#enrollments-trips-and-incidents-d01)
+
 Open **Ocorrências** for the restricted urgency dashboard and **Solicitações** for section editing. All people, reports, attachments and communications must be fictional. This system does not guarantee emergency response.
 
 ## Demo roles and walkthrough

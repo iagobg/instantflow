@@ -49,13 +49,13 @@ All 13 accounts use the password entered at first installation. Subsequent runs 
 | compras@escola.example | Staff, `teacher` in Coordenação | Requests six purchases and the trips, and reports the incidents. Cannot approve or reserve funds. |
 | secretaria@escola.example | Staff, `admissions` in Secretaria | Creates enrollments, verifies the family, reviews documents and requests corrections. |
 | ti@escola.example | Staff, `it` in TI | Sees minimal identity information, inspects a simulated failure and retries provisioning. |
-| familia@escola.example | External participant with a verified family relationship to students 01 and 05 | Sees and edits family data at permitted stages. Internal assessment, payment and private notes are hidden. |
-| familia.santos@escola.example | External participant, students 02 and 06 | Only these two enrollments |
-| familia.costa@escola.example | External participant, students 03 and 07 | Only these two enrollments |
+| familia@escola.example | External participant, students 01 and 05 | Edits these enrollments at permitted stages. Verified contact for the incident in triage. |
+| familia.santos@escola.example | External participant, students 02 and 06 | Opens these enrollments and receives the dean’s message when the follow-up incident reaches successful delivery. |
+| familia.costa@escola.example | External participant, students 03 and 07 | Opens these enrollments and can already read the closed incident’s resolution message. |
 | familia.lima@escola.example | External participant, students 04 and 08 | Only these two enrollments |
 | familia.rocha@escola.example | External participant, students 09 and 10 | Only these two enrollments |
 | familia.alves@escola.example | External participant, students 11 and 12 | Only these two enrollments |
-| direcao@escola.example | Staff, `dean` in Direção | Approves trip safety, sees incident triage and resolution, assigns a counselor and simulates communication. |
+| direcao@escola.example | Staff, `dean` in Direção | Approves trip safety, handles incidents, assigns a counselor, verifies the family contact and releases the resolution message. |
 | orientacao@escola.example | Staff, `counselor` in Orientação | Sees the report and private notes on the two assigned cases. Discipline and communication are hidden. |
 
 Separation of duties also applies to administrators. A requester cannot reserve funds or confirm payment on their own request. The presenter has none of the `dean`, `counselor` or `finance_reverser` grants and cannot discover the three incidents. The dean cannot read private counseling notes. All identities and references are fictional. Payment, delivery and provisioning are simulated.
@@ -115,9 +115,10 @@ Documents expire after 30 days. Rerunning setup preserves their original expiry.
 3. In a second browser session, sign in as the Costa family and open the same ticket on **Família**. Read **O que corrigir**, edit **Ano/série** and choose **Salvar**. The saved notice appears while the ticket is still in **Correção**. Choose **Reenviar matrícula** to return it to Secretaria. The family sees a confirmation and the staff board shows the updated year under **Verificação de documentos**.
 4. The Oliveira family also has a seeded correction on a fresh installation. Older corrections with no family-facing instruction direct the family to Secretaria. Internal reasons stay private.
 5. As the administrator, open **Aprovação de passeios** and inspect the fictional destinations, dates, itineraries, risks and transport details. The calendar uses dates in November 2026. Safety approval requires the **Direção** account. The budget uses the same synthetic fund as purchasing.
-6. The confidential example is optional. The administrator and teacher see zero incidents. Sign in as **Direção** for triage and resolution, then as **Orientação** to inspect the notes on the two assigned cases. Keep private notes out of curated messages.
+6. To demonstrate incident delivery, sign in as **Direção** and open the incident in follow-up. Save the internal resolution and **Mensagem para a família**, then confirm **Preparar comunicado à família**. Under **Comunicado de resolução**, select the verified Santos contact and choose **Liberar conteúdo selecionado**. The simulated delivery fails on its first attempt. Choose **Tentar novamente**, refresh the record and acknowledge any change shown. Once delivery succeeds, choose **Encerrar ocorrência**.
+7. Sign in as the Santos family and open **Processos → Caixas de mensagens → Registro de ocorrências**. The inbox shows the released text. The counselor’s notes and the dean’s internal resolution stay in the staff record. Switch to the Alves family to verify that this inbox is absent. For a shorter demonstration, use the Costa account to show the already-delivered example on a fresh installation.
 
-Setup preserves edited cases, passwords, documents, attempts and earlier versions. When it replaces a retired publication with a new primary version, existing cases keep their original pins. The enrollment card upgrade accepts only the known previous publication with matching bindings. It publishes a version whose board shows the name and school year. Other differences cause an explicit failure. Cases from earlier rehearsals stay on their previous version, and the inventory reports counts by publication.
+Setup preserves edited cases, passwords, documents, attempts and earlier versions. When it replaces a retired publication with a new primary version, existing cases keep their original pins. The enrollment card upgrade accepts only the known previous publication with matching bindings. It publishes a version whose board shows the name and school year. Setup also recognizes the original incident publication with its original local mappings and publishes the family-inbox version for new cases. Historical incidents retain their original delivery rules. Setup creates the verified contacts and inbox examples on the new version. Other differences cause an explicit failure. The inventory reports counts by publication.
 
 ## Build a family correction loop from a blank process
 

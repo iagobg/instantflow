@@ -301,7 +301,12 @@ defmodule Instantflow.Benchmark do
 
     {:ok, incident} =
       Instantflow.Examples.install(admin, "incident", %{
-        "roles" => %{"teacher" => ["teacher"], "dean" => ["dean"], "counselor" => ["counselor"]},
+        "roles" => %{
+          "teacher" => ["teacher"],
+          "dean" => ["dean"],
+          "counselor" => ["counselor"],
+          "recipient" => ["external"]
+        },
         "departments" => %{"dean_department" => dep.id, "support_department" => dep.id}
       })
 

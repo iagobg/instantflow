@@ -277,6 +277,73 @@ defmodule Instantflow.Demo.SchoolTest do
     assert snapshot() == before
   end
 
+  test "school setup upgrades the stock incident and preserves historical cases and their privacy" do
+    report = School.install!(@password, Repo)
+
+    current =
+      Repo.get!(Version, Enum.find(report.versions, &(&1.workflow == "incident")).version_id)
+
+    presenter = scope("admin", current.organization_id)
+    teacher = scope("compras", current.organization_id)
+
+    original =
+      Application.app_dir(:instantflow, "priv/workflow_upgrades/incident_v1.json")
+      |> File.read!()
+      |> Jason.decode!()
+
+    bindings = update_in(current.bindings, ["roles"], &Map.delete(&1, "recipient"))
+
+    {:ok, old} =
+      Instantflow.WorkflowCatalog.publish(presenter, original, bindings, current.number)
+
+    refute Instantflow.Examples.upgradeable?(
+             "incident",
+             %{old | definition: Map.put(original, "name", "Customizado")},
+             current.bindings
+           )
+
+    refute Instantflow.Examples.upgradeable?(
+             "incident",
+             %{old | bindings: put_in(bindings, ["roles", "dean"], ["admin"])},
+             current.bindings
+           )
+
+    assert {:ok, %{"ticket_id" => id}} =
+             WorkflowRuntime.command(teacher, %{
+               "operation" => "create",
+               "workflow_id" => old.workflow_id,
+               "expected_version_id" => old.id,
+               "key" => Ecto.UUID.generate()
+             })
+
+    assert {:ok, _} =
+             Instantflow.FinanceFixtures.save(teacher, id, "report", %{
+               "facts" => "Relato histórico"
+             })
+
+    {:ok, history} = WorkflowRuntime.get(teacher, id)
+    assert history.ticket.workflow_version_id == old.id
+
+    updated = School.install!(@password, Repo)
+    primary = Enum.find(updated.versions, &(&1.workflow == "incident" and &1.primary))
+    assert primary.total == 3
+    publication = Repo.get!(Version, primary.version_id)
+    assert publication.number == old.number + 1
+    assert publication.definition == Instantflow.Examples.definition("incident")
+    assert publication.bindings == current.bindings
+    assert Repo.get!(Version, old.id).definition == original
+    assert {:ok, preserved} = WorkflowRuntime.get(teacher, id)
+    assert preserved.ticket == history.ticket
+    assert preserved.sections == history.sections
+    assert preserved.events == history.events
+    refute Repo.get_by(Instantflow.Participants.Relationship, ticket_id: id)
+    refute Repo.get_by(Instantflow.Delivery.Message, ticket_id: id)
+
+    before = snapshot()
+    School.install!(@password, Repo)
+    assert snapshot() == before
+  end
+
   test "family accounts have disjoint sibling groups and cannot read or edit other enrollments" do
     report = School.install!(@password, Repo)
     org = Repo.get_by!(Organization, slug: "horizonte")

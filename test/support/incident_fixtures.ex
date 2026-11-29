@@ -30,7 +30,12 @@ defmodule Instantflow.IncidentFixtures do
 
   def install(admin, deps) do
     Instantflow.Examples.install(admin, "incident", %{
-      "roles" => %{"teacher" => ["teacher"], "dean" => ["dean"], "counselor" => ["counselor"]},
+      "roles" => %{
+        "teacher" => ["teacher"],
+        "dean" => ["dean"],
+        "counselor" => ["counselor"],
+        "recipient" => ["external"]
+      },
       "departments" => deps
     })
   end

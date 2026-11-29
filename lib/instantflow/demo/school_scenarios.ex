@@ -104,7 +104,7 @@ defmodule Instantflow.Demo.SchoolScenarios do
 
     enrollment = enrollment!(presenter, registrar, it, families, departments)
     trip = trips!(presenter, author, dean, purchasing_bindings)
-    incident = incidents!(presenter, author, dean, counselor, departments)
+    incident = incidents!(presenter, author, dean, counselor, families, departments)
 
     {[enrollment, trip, incident],
      [presenter, registrar, it, dean, counselor] ++ Enum.map(family_groups, &elem(&1, 0))}
@@ -200,7 +200,7 @@ defmodule Instantflow.Demo.SchoolScenarios do
       key = "demo:d01:enrollment:1:v#{version.id}:case#{index}"
 
       case!(registrar, version, key, fn id ->
-        link!(registrar, family, id, key)
+        link!(registrar, family, id, "family", key)
 
         document =
           ok!(
@@ -297,12 +297,12 @@ defmodule Instantflow.Demo.SchoolScenarios do
     version
   end
 
-  defp link!(actor, family, id, key) do
+  defp link!(actor, family, id, relationship, key) do
     command = %{
       "operation" => "create",
       "ticket_id" => id,
       "membership_id" => family.id,
-      "relationship" => "family",
+      "relationship" => relationship,
       "expected_revision" => 0,
       "key" => key <> ":link"
     }
@@ -388,10 +388,15 @@ defmodule Instantflow.Demo.SchoolScenarios do
     version
   end
 
-  defp incidents!(presenter, author, dean, counselor, departments) do
+  defp incidents!(presenter, author, dean, counselor, families, departments) do
     version =
       version!(presenter, "incident", %{
-        "roles" => %{"teacher" => ["teacher"], "dean" => ["dean"], "counselor" => ["counselor"]},
+        "roles" => %{
+          "teacher" => ["teacher"],
+          "dean" => ["dean"],
+          "counselor" => ["counselor"],
+          "recipient" => ["external"]
+        },
         "departments" => %{
           "dean_department" => departments["safety_department"],
           "support_department" => departments["support_department"]
@@ -418,6 +423,8 @@ defmodule Instantflow.Demo.SchoolScenarios do
         )
 
         transition!(author, id, "submit", key <> ":submit")
+        family = Map.fetch!(families, index)
+        link!(dean, family, id, "contact", key)
 
         if target != "triage" do
           data = ok!(WorkflowRuntime.get(dean, id))
@@ -469,7 +476,6 @@ defmodule Instantflow.Demo.SchoolScenarios do
               id,
               "communication",
               %{
-                "recipient" => "Responsável fictício",
                 "message" =>
                   "Atividade de mediação concluída; acompanhamento combinado. Mensagem simulada."
               },
@@ -477,6 +483,19 @@ defmodule Instantflow.Demo.SchoolScenarios do
             )
 
             transition!(dean, id, "communicate", key <> ":communicate")
+            data = ok!(WorkflowRuntime.get(dean, id))
+
+            ok!(
+              Instantflow.Delivery.Curated.release(
+                dean,
+                id,
+                "resolution_notice",
+                family.id,
+                data.ticket.revision,
+                key <> ":release"
+              )
+            )
+
             delivery!(dean, id, "simulate_notification", true)
             transition!(dean, id, "close", key <> ":close")
           end

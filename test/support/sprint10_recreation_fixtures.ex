@@ -2,8 +2,14 @@ defmodule Instantflow.Sprint10RecreationFixtures do
   @moduledoc "Independent-key copies of the documented examples, using only shared declarations."
 
   def definition(name) do
+    # Recreate the original incident independently of the shipped inbox integration.
+    path =
+      if name == "incident",
+        do: "priv/workflow_upgrades/incident_v1.json",
+        else: "priv/workflows/#{name}.json"
+
     source =
-      Application.app_dir(:instantflow, "priv/workflows/#{name}.json")
+      Application.app_dir(:instantflow, path)
       |> File.read!()
       |> Jason.decode!()
 
