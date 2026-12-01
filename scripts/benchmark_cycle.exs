@@ -185,6 +185,8 @@ defmodule Instantflow.CycleBenchmark do
       measure(fn ->
         {_, immediate} =
           phase(fn ->
+            author |> element("#review-submit") |> render_click()
+
             author
             |> form("#transition-form", action: %{reason: ""})
             |> render_submit(%{"transition" => "submit"})
@@ -196,7 +198,7 @@ defmodule Instantflow.CycleBenchmark do
             Enum.each(views, &render/1)
             assert_converged(id, [author, peer])
             assert OperatorRepo.get!(Ticket, id).stage == "review"
-            assert has_element?(list, "#tickets-#{id} .badge", "Em análise")
+            assert has_element?(list, "#tickets-#{id} .queue-stage", "Em análise")
             assert has_element?(peer, "button[id^='retry-']")
           end)
 
@@ -213,7 +215,7 @@ defmodule Instantflow.CycleBenchmark do
         assert_converged(id, [author, peer])
         assert OperatorRepo.get!(Ticket, id).revision == revision
         refute has_element?(peer, "button[id^='retry-']")
-        assert has_element?(peer, "#transition-approve")
+        assert has_element?(peer, "#review-approve")
       end)
 
     # Stop connected views before the observer control; no recovery timer traffic.
@@ -579,7 +581,7 @@ defmodule Instantflow.CycleBenchmark do
       measure(fn ->
         drain(tasks)
         render(list)
-        assert has_element?(list, "#requests-count", "21 disponíveis")
+        assert has_element?(list, "#requests-count", "21 solicitações")
 
         for id <- ids do
           ticket = OperatorRepo.get!(Ticket, id)
@@ -693,7 +695,7 @@ defmodule Instantflow.CycleBenchmark do
     {:ok, inbox, _} =
       live(login(recipient), "/o/cycle/processos/#{version.workflow_id}/comunicacoes")
 
-    assert has_element?(inbox, "#message-count", "20 mensagem")
+    assert has_element?(inbox, "#message-count", "20 mensagens")
     assert has_element?(inbox, "#curated-inbox article dd", "Released snapshot")
     refute has_element?(inbox, "a[href*='/registros/']")
 
@@ -707,7 +709,7 @@ defmodule Instantflow.CycleBenchmark do
       measure(fn ->
         drain(tasks)
         render(inbox)
-        assert has_element?(inbox, "#message-count", "20 mensagem")
+        assert has_element?(inbox, "#message-count", "20 mensagens")
         assert has_element?(inbox, "#curated-inbox article dd", "Released snapshot")
         refute has_element?(inbox, "#curated-inbox article dd", "Private revised value")
         for id <- ids, do: assert_converged(id, [])

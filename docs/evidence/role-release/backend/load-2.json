@@ -1,0 +1,476 @@
+{
+  "environment": {
+    "cpu": "model name\t: 13th Gen Intel(R) Core(TM) i7-13700KF",
+    "memory": "MemTotal:       32768968 kB",
+    "os": "{:unix, :linux}",
+    "otp": "28",
+    "schedulers": 24,
+    "elixir": "1.19.5",
+    "runtime_pool": 10,
+    "postgres": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)"
+  },
+  "database": "instantflow_benchmark_17b453ec63",
+  "organizations": 10,
+  "samples": 4000,
+  "per_organization": {
+    "1": {
+      "command_p95_ms": 71.073,
+      "operations": {
+        "academic_approve": {
+          "count": 50,
+          "p95_ms": 52.231
+        },
+        "finish": {
+          "count": 50,
+          "p95_ms": 71.434
+        },
+        "order": {
+          "count": 50,
+          "p95_ms": 74.795
+        },
+        "receive": {
+          "count": 50,
+          "p95_ms": 73.512
+        },
+        "reserve": {
+          "count": 50,
+          "p95_ms": 66.44
+        },
+        "save_order": {
+          "count": 50,
+          "p95_ms": 66.313
+        },
+        "save_proposal": {
+          "count": 50,
+          "p95_ms": 63.104
+        },
+        "submit": {
+          "count": 50,
+          "p95_ms": 58.55
+        }
+      },
+      "visibility_p95_ms": 632,
+      "command_p50_ms": 55.071,
+      "search_p95_ms": 64.409
+    },
+    "10": {
+      "command_p95_ms": 73.01,
+      "operations": {
+        "academic_approve": {
+          "count": 50,
+          "p95_ms": 68.953
+        },
+        "finish": {
+          "count": 50,
+          "p95_ms": 73.411
+        },
+        "order": {
+          "count": 50,
+          "p95_ms": 72.859
+        },
+        "receive": {
+          "count": 50,
+          "p95_ms": 61.293
+        },
+        "reserve": {
+          "count": 50,
+          "p95_ms": 80.164
+        },
+        "save_order": {
+          "count": 50,
+          "p95_ms": 58.049
+        },
+        "save_proposal": {
+          "count": 50,
+          "p95_ms": 77.344
+        },
+        "submit": {
+          "count": 50,
+          "p95_ms": 72.978
+        }
+      },
+      "visibility_p95_ms": 544,
+      "command_p50_ms": 55.122,
+      "search_p95_ms": 72.147
+    },
+    "2": {
+      "command_p95_ms": 69.429,
+      "operations": {
+        "academic_approve": {
+          "count": 50,
+          "p95_ms": 55.097
+        },
+        "finish": {
+          "count": 50,
+          "p95_ms": 69.359
+        },
+        "order": {
+          "count": 50,
+          "p95_ms": 71.406
+        },
+        "receive": {
+          "count": 50,
+          "p95_ms": 72.171
+        },
+        "reserve": {
+          "count": 50,
+          "p95_ms": 67.806
+        },
+        "save_order": {
+          "count": 50,
+          "p95_ms": 72.286
+        },
+        "save_proposal": {
+          "count": 50,
+          "p95_ms": 63.319
+        },
+        "submit": {
+          "count": 50,
+          "p95_ms": 56.419
+        }
+      },
+      "visibility_p95_ms": 556,
+      "command_p50_ms": 55.097,
+      "search_p95_ms": 54.741
+    },
+    "3": {
+      "command_p95_ms": 72.493,
+      "operations": {
+        "academic_approve": {
+          "count": 50,
+          "p95_ms": 57.575
+        },
+        "finish": {
+          "count": 50,
+          "p95_ms": 70.787
+        },
+        "order": {
+          "count": 50,
+          "p95_ms": 76.053
+        },
+        "receive": {
+          "count": 50,
+          "p95_ms": 71.906
+        },
+        "reserve": {
+          "count": 50,
+          "p95_ms": 83.443
+        },
+        "save_order": {
+          "count": 50,
+          "p95_ms": 71.525
+        },
+        "save_proposal": {
+          "count": 50,
+          "p95_ms": 66.309
+        },
+        "submit": {
+          "count": 50,
+          "p95_ms": 60.744
+        }
+      },
+      "visibility_p95_ms": 493,
+      "command_p50_ms": 57.919,
+      "search_p95_ms": 63.59
+    },
+    "4": {
+      "command_p95_ms": 70.391,
+      "operations": {
+        "academic_approve": {
+          "count": 50,
+          "p95_ms": 64.718
+        },
+        "finish": {
+          "count": 50,
+          "p95_ms": 64.698
+        },
+        "order": {
+          "count": 50,
+          "p95_ms": 73.257
+        },
+        "receive": {
+          "count": 50,
+          "p95_ms": 64.179
+        },
+        "reserve": {
+          "count": 50,
+          "p95_ms": 76.874
+        },
+        "save_order": {
+          "count": 50,
+          "p95_ms": 73.972
+        },
+        "save_proposal": {
+          "count": 50,
+          "p95_ms": 59.667
+        },
+        "submit": {
+          "count": 50,
+          "p95_ms": 61.206
+        }
+      },
+      "visibility_p95_ms": 454,
+      "command_p50_ms": 56.113,
+      "search_p95_ms": 59.237
+    },
+    "5": {
+      "command_p95_ms": 72.332,
+      "operations": {
+        "academic_approve": {
+          "count": 50,
+          "p95_ms": 70.021
+        },
+        "finish": {
+          "count": 50,
+          "p95_ms": 57.716
+        },
+        "order": {
+          "count": 50,
+          "p95_ms": 74.248
+        },
+        "receive": {
+          "count": 50,
+          "p95_ms": 56.924
+        },
+        "reserve": {
+          "count": 50,
+          "p95_ms": 80.467
+        },
+        "save_order": {
+          "count": 50,
+          "p95_ms": 71.899
+        },
+        "save_proposal": {
+          "count": 50,
+          "p95_ms": 62.032
+        },
+        "submit": {
+          "count": 50,
+          "p95_ms": 60.966
+        }
+      },
+      "visibility_p95_ms": 433,
+      "command_p50_ms": 55.28,
+      "search_p95_ms": 49.998
+    },
+    "6": {
+      "command_p95_ms": 71.868,
+      "operations": {
+        "academic_approve": {
+          "count": 50,
+          "p95_ms": 70.666
+        },
+        "finish": {
+          "count": 50,
+          "p95_ms": 69.075
+        },
+        "order": {
+          "count": 50,
+          "p95_ms": 66.508
+        },
+        "receive": {
+          "count": 50,
+          "p95_ms": 58.596
+        },
+        "reserve": {
+          "count": 50,
+          "p95_ms": 79.85
+        },
+        "save_order": {
+          "count": 50,
+          "p95_ms": 71.736
+        },
+        "save_proposal": {
+          "count": 50,
+          "p95_ms": 65.149
+        },
+        "submit": {
+          "count": 50,
+          "p95_ms": 75.564
+        }
+      },
+      "visibility_p95_ms": 431,
+      "command_p50_ms": 57.524,
+      "search_p95_ms": 53.374
+    },
+    "7": {
+      "command_p95_ms": 71.872,
+      "operations": {
+        "academic_approve": {
+          "count": 50,
+          "p95_ms": 78.296
+        },
+        "finish": {
+          "count": 50,
+          "p95_ms": 60.833
+        },
+        "order": {
+          "count": 50,
+          "p95_ms": 61.638
+        },
+        "receive": {
+          "count": 50,
+          "p95_ms": 59.822
+        },
+        "reserve": {
+          "count": 50,
+          "p95_ms": 76.328
+        },
+        "save_order": {
+          "count": 50,
+          "p95_ms": 64.216
+        },
+        "save_proposal": {
+          "count": 50,
+          "p95_ms": 71.896
+        },
+        "submit": {
+          "count": 50,
+          "p95_ms": 70.626
+        }
+      },
+      "visibility_p95_ms": 440,
+      "command_p50_ms": 56.466,
+      "search_p95_ms": 55.086
+    },
+    "8": {
+      "command_p95_ms": 75.158,
+      "operations": {
+        "academic_approve": {
+          "count": 50,
+          "p95_ms": 70.451
+        },
+        "finish": {
+          "count": 50,
+          "p95_ms": 67.718
+        },
+        "order": {
+          "count": 50,
+          "p95_ms": 72.511
+        },
+        "receive": {
+          "count": 50,
+          "p95_ms": 61.186
+        },
+        "reserve": {
+          "count": 50,
+          "p95_ms": 85.662
+        },
+        "save_order": {
+          "count": 50,
+          "p95_ms": 58.416
+        },
+        "save_proposal": {
+          "count": 50,
+          "p95_ms": 79.933
+        },
+        "submit": {
+          "count": 50,
+          "p95_ms": 70.283
+        }
+      },
+      "visibility_p95_ms": 452,
+      "command_p50_ms": 57.541,
+      "search_p95_ms": 64.576
+    },
+    "9": {
+      "command_p95_ms": 75.198,
+      "operations": {
+        "academic_approve": {
+          "count": 50,
+          "p95_ms": 70.193
+        },
+        "finish": {
+          "count": 50,
+          "p95_ms": 70.645
+        },
+        "order": {
+          "count": 50,
+          "p95_ms": 75.419
+        },
+        "receive": {
+          "count": 50,
+          "p95_ms": 61.154
+        },
+        "reserve": {
+          "count": 50,
+          "p95_ms": 90.78
+        },
+        "save_order": {
+          "count": 50,
+          "p95_ms": 59.185
+        },
+        "save_proposal": {
+          "count": 50,
+          "p95_ms": 75.979
+        },
+        "submit": {
+          "count": 50,
+          "p95_ms": 81.282
+        }
+      },
+      "visibility_p95_ms": 502,
+      "command_p50_ms": 56.715,
+      "search_p95_ms": 72.312
+    }
+  },
+  "verified_row_counts": {
+    "organizations": 10,
+    "tickets": 10000,
+    "staff": 50
+  },
+  "records": 10000,
+  "concurrent_staff": 50,
+  "command_mix": "proposal saves, submission, academic approval, finance reservation, order, posting, receiving and completion",
+  "load_shape": "Equal iterations per school",
+  "elapsed_ms": 12811,
+  "poll_interval_ms": 250,
+  "dataset": "Per school: 700 requisitions, 100 trips, 100 enrollments, 100 incidents; 5 local actors. Synthetic bulk fixture stages; runtime writes use guarded commands.",
+  "totals": {
+    "command_p95_ms": 72.473,
+    "operations": {
+      "academic_approve": {
+        "count": 500,
+        "p95_ms": 70.193
+      },
+      "finish": {
+        "count": 500,
+        "p95_ms": 69.359
+      },
+      "order": {
+        "count": 500,
+        "p95_ms": 73.455
+      },
+      "receive": {
+        "count": 500,
+        "p95_ms": 67.379
+      },
+      "reserve": {
+        "count": 500,
+        "p95_ms": 79.974
+      },
+      "save_order": {
+        "count": 500,
+        "p95_ms": 68.94
+      },
+      "save_proposal": {
+        "count": 500,
+        "p95_ms": 72.082
+      },
+      "submit": {
+        "count": 500,
+        "p95_ms": 72.237
+      }
+    },
+    "visibility_p95_ms": 570,
+    "command_p50_ms": 56.322,
+    "search_p95_ms": 64.413
+  },
+  "thresholds": {
+    "command_p95_ms": 500,
+    "committed_visibility_p95_ms": 1000
+  },
+  "accepted_command_target": true,
+  "visibility_target": true,
+  "limitations": "Local WSL backend and PubSub/requery benchmark. Includes pool wait. Excludes browser rendering/network, real providers and production-host certification. Generated database retained; no serving database altered."
+}

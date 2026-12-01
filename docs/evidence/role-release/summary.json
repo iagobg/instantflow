@@ -1,0 +1,143 @@
+{
+  "backend": [
+    {
+      "commands": 4000,
+      "p95_command_ms": 62.814,
+      "p95_visibility_ms": 539,
+      "command_budget_met": true,
+      "visibility_budget_met": true
+    },
+    {
+      "commands": 4000,
+      "p95_command_ms": 72.473,
+      "p95_visibility_ms": 570,
+      "command_budget_met": true,
+      "visibility_budget_met": true
+    },
+    {
+      "commands": 4000,
+      "p95_command_ms": 68.549,
+      "p95_visibility_ms": 574,
+      "command_budget_met": true,
+      "visibility_budget_met": true
+    }
+  ],
+  "browser": [
+    {
+      "clients": 1,
+      "runs": [
+        {
+          "n": 12,
+          "p95_save_ms": 85.386,
+          "p95_reload_ms": 173.876
+        },
+        {
+          "n": 12,
+          "p95_save_ms": 85.152,
+          "p95_reload_ms": 175.161
+        },
+        {
+          "n": 12,
+          "p95_save_ms": 85.832,
+          "p95_reload_ms": 170.52
+        }
+      ]
+    },
+    {
+      "clients": 2,
+      "runs": [
+        {
+          "n": 24,
+          "p95_save_ms": 100.021,
+          "p95_reload_ms": 168.621
+        },
+        {
+          "n": 24,
+          "p95_save_ms": 84.965,
+          "p95_reload_ms": 167.794
+        },
+        {
+          "n": 24,
+          "p95_save_ms": 84.863,
+          "p95_reload_ms": 171.468
+        }
+      ]
+    }
+  ],
+  "collaboration": [
+    {
+      "section": "same",
+      "editors": 2,
+      "runs": [
+        {
+          "accepted": 1,
+          "conflicts": 1
+        },
+        {
+          "accepted": 1,
+          "conflicts": 1
+        },
+        {
+          "accepted": 1,
+          "conflicts": 1
+        }
+      ]
+    },
+    {
+      "section": "same",
+      "editors": 5,
+      "runs": [
+        {
+          "accepted": 1,
+          "conflicts": 4
+        },
+        {
+          "accepted": 1,
+          "conflicts": 4
+        },
+        {
+          "accepted": 1,
+          "conflicts": 4
+        }
+      ]
+    },
+    {
+      "section": "different",
+      "editors": 2,
+      "runs": [
+        {
+          "accepted": 2,
+          "conflicts": 0
+        },
+        {
+          "accepted": 2,
+          "conflicts": 0
+        },
+        {
+          "accepted": 2,
+          "conflicts": 0
+        }
+      ]
+    }
+  ],
+  "observer_cost": [
+    {
+      "connected_users": 1,
+      "saves": 9,
+      "median_sql_statements": 109,
+      "median_connection_leases": 9
+    },
+    {
+      "connected_users": 5,
+      "saves": 9,
+      "median_sql_statements": 241,
+      "median_connection_leases": 21
+    },
+    {
+      "connected_users": 10,
+      "saves": 9,
+      "median_sql_statements": 406,
+      "median_connection_leases": 36
+    }
+  ]
+}

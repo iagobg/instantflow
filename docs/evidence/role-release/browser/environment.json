@@ -1,0 +1,28 @@
+{
+  "started_utc": "2026-12-01T02:58:05.122283+00:00",
+  "harness_sha256": {
+    "scripts/role_evidence/run.sh": "ba915f9a3d44a69c63de9bea4e11ab2db0349c8a66aeef78c60558c6d32241b1",
+    "scripts/role_evidence/provenance.py": "ff333ae6ce49a49b970cf338b151e23c27c9404426a771e905e4960cf6ba5b47",
+    "scripts/role_evidence/browser.cjs": "4fb2192ce645a2fee7f09f4c799e60a316f722e752c7446a25d1e474665801c5",
+    "scripts/role_evidence/browser.exs": "f7a3c6b2cdde85f898e65734d7c20db28d6bd52df6d414f06493c426846d9525",
+    "scripts/school_review.exs": "937ddd427997d8929085ed8382d8291e514ae2a04686319491a0914a23269574",
+    "priv/static/assets/js/app.js": "fd89694a519d832895893962b98cb2baf4b5bf61873647ec20f2a9eac5b014bf",
+    "priv/static/assets/css/app.css": "6933509b41e4ae1b160395b4f9fd08aae4d7ec20304f374e8a7b1cf0ccb38035"
+  },
+  "git_head": "283deb331984aa1840818fbecfff01b99918a072",
+  "source_sha256": "736fba1d21a3f326880f52922ed0db36c3b06344f4986f506a644e62df9edfbe",
+  "source_paths_changed_from_head": [],
+  "host": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "cpu": "13th Gen Intel(R) Core(TM) i7-13700KF",
+  "logical_cpus": 24,
+  "mem_total_kib": 32768968,
+  "elixir_otp": [
+    "Erlang/OTP 28 [erts-16.4.0.2] [source] [64-bit] [smp:24:24] [ds:24:24:10] [async-threads:1] [jit:ns]",
+    "",
+    "Elixir 1.19.5 (compiled with Erlang/OTP 28)"
+  ],
+  "postgres": "PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+  "mix_env": "test",
+  "erlang_flags": "",
+  "database": "temporary loopback PostgreSQL cluster with authenticated runtime and operator roles"
+}

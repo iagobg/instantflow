@@ -1,0 +1,699 @@
+{
+  "browser": "156.0.8078.4",
+  "node": "v24.22.0",
+  "playwright": "1.64.1",
+  "warmups_per_actor": 1,
+  "observations_per_actor": 12,
+  "endpoint": "loopback HTTP + WebSocket",
+  "revision_and_value_asserted_on_reload": true,
+  "runs": [
+    {
+      "repetition": 1,
+      "clients": 1,
+      "samples": [
+        {
+          "actor": "gravacao",
+          "iteration": 1,
+          "save_ack_ms": 83.378,
+          "verified_reload_ms": 153.532
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 2,
+          "save_ack_ms": 83.463,
+          "verified_reload_ms": 156.414
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 3,
+          "save_ack_ms": 82.778,
+          "verified_reload_ms": 154.454
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 4,
+          "save_ack_ms": 85.386,
+          "verified_reload_ms": 151.432
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 5,
+          "save_ack_ms": 83.573,
+          "verified_reload_ms": 155.911
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 6,
+          "save_ack_ms": 82.238,
+          "verified_reload_ms": 153.636
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 7,
+          "save_ack_ms": 83.393,
+          "verified_reload_ms": 147.592
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 8,
+          "save_ack_ms": 81.284,
+          "verified_reload_ms": 159.053
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 9,
+          "save_ack_ms": 66.784,
+          "verified_reload_ms": 147.777
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 10,
+          "save_ack_ms": 70.365,
+          "verified_reload_ms": 151.538
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 11,
+          "save_ack_ms": 83.548,
+          "verified_reload_ms": 173.876
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 12,
+          "save_ack_ms": 82.932,
+          "verified_reload_ms": 155.087
+        }
+      ]
+    },
+    {
+      "repetition": 1,
+      "clients": 2,
+      "samples": [
+        {
+          "actor": "gravacao",
+          "iteration": 1,
+          "save_ack_ms": 83.46,
+          "verified_reload_ms": 149.864
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 2,
+          "save_ack_ms": 82.919,
+          "verified_reload_ms": 160.496
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 3,
+          "save_ack_ms": 83.043,
+          "verified_reload_ms": 152.705
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 4,
+          "save_ack_ms": 78.171,
+          "verified_reload_ms": 146.999
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 5,
+          "save_ack_ms": 82.997,
+          "verified_reload_ms": 159.795
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 6,
+          "save_ack_ms": 80.061,
+          "verified_reload_ms": 158.078
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 7,
+          "save_ack_ms": 80.188,
+          "verified_reload_ms": 163.752
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 8,
+          "save_ack_ms": 70.098,
+          "verified_reload_ms": 157.958
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 9,
+          "save_ack_ms": 83.384,
+          "verified_reload_ms": 153.15
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 10,
+          "save_ack_ms": 84.233,
+          "verified_reload_ms": 153.533
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 11,
+          "save_ack_ms": 100.274,
+          "verified_reload_ms": 166.063
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 12,
+          "save_ack_ms": 83.254,
+          "verified_reload_ms": 159.616
+        },
+        {
+          "actor": "banca1",
+          "iteration": 1,
+          "save_ack_ms": 82.815,
+          "verified_reload_ms": 150.873
+        },
+        {
+          "actor": "banca1",
+          "iteration": 2,
+          "save_ack_ms": 100.021,
+          "verified_reload_ms": 169.431
+        },
+        {
+          "actor": "banca1",
+          "iteration": 3,
+          "save_ack_ms": 82.38,
+          "verified_reload_ms": 159.719
+        },
+        {
+          "actor": "banca1",
+          "iteration": 4,
+          "save_ack_ms": 83.474,
+          "verified_reload_ms": 155.144
+        },
+        {
+          "actor": "banca1",
+          "iteration": 5,
+          "save_ack_ms": 70.283,
+          "verified_reload_ms": 168.621
+        },
+        {
+          "actor": "banca1",
+          "iteration": 6,
+          "save_ack_ms": 83.153,
+          "verified_reload_ms": 164.41
+        },
+        {
+          "actor": "banca1",
+          "iteration": 7,
+          "save_ack_ms": 83.74,
+          "verified_reload_ms": 158.033
+        },
+        {
+          "actor": "banca1",
+          "iteration": 8,
+          "save_ack_ms": 81.408,
+          "verified_reload_ms": 164.417
+        },
+        {
+          "actor": "banca1",
+          "iteration": 9,
+          "save_ack_ms": 81.409,
+          "verified_reload_ms": 155.208
+        },
+        {
+          "actor": "banca1",
+          "iteration": 10,
+          "save_ack_ms": 67.502,
+          "verified_reload_ms": 156.99
+        },
+        {
+          "actor": "banca1",
+          "iteration": 11,
+          "save_ack_ms": 83.712,
+          "verified_reload_ms": 156.305
+        },
+        {
+          "actor": "banca1",
+          "iteration": 12,
+          "save_ack_ms": 86.005,
+          "verified_reload_ms": 167.169
+        }
+      ]
+    },
+    {
+      "repetition": 2,
+      "clients": 1,
+      "samples": [
+        {
+          "actor": "gravacao",
+          "iteration": 1,
+          "save_ack_ms": 68.967,
+          "verified_reload_ms": 147.424
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 2,
+          "save_ack_ms": 83.426,
+          "verified_reload_ms": 150.064
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 3,
+          "save_ack_ms": 83.342,
+          "verified_reload_ms": 150.196
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 4,
+          "save_ack_ms": 83.111,
+          "verified_reload_ms": 146.546
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 5,
+          "save_ack_ms": 83.189,
+          "verified_reload_ms": 152.449
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 6,
+          "save_ack_ms": 85.152,
+          "verified_reload_ms": 151.177
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 7,
+          "save_ack_ms": 66.939,
+          "verified_reload_ms": 157.89
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 8,
+          "save_ack_ms": 83.351,
+          "verified_reload_ms": 154.522
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 9,
+          "save_ack_ms": 80.999,
+          "verified_reload_ms": 152.379
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 10,
+          "save_ack_ms": 83.434,
+          "verified_reload_ms": 175.161
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 11,
+          "save_ack_ms": 79.607,
+          "verified_reload_ms": 152.595
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 12,
+          "save_ack_ms": 83.693,
+          "verified_reload_ms": 149.205
+        }
+      ]
+    },
+    {
+      "repetition": 2,
+      "clients": 2,
+      "samples": [
+        {
+          "actor": "gravacao",
+          "iteration": 1,
+          "save_ack_ms": 67.019,
+          "verified_reload_ms": 156.989
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 2,
+          "save_ack_ms": 85.189,
+          "verified_reload_ms": 162.308
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 3,
+          "save_ack_ms": 84.272,
+          "verified_reload_ms": 156.552
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 4,
+          "save_ack_ms": 82.805,
+          "verified_reload_ms": 162.314
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 5,
+          "save_ack_ms": 70.136,
+          "verified_reload_ms": 155.781
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 6,
+          "save_ack_ms": 83.95,
+          "verified_reload_ms": 160.899
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 7,
+          "save_ack_ms": 84.532,
+          "verified_reload_ms": 164.279
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 8,
+          "save_ack_ms": 81.681,
+          "verified_reload_ms": 168.7
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 9,
+          "save_ack_ms": 79.411,
+          "verified_reload_ms": 167.794
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 10,
+          "save_ack_ms": 80.844,
+          "verified_reload_ms": 158.54
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 11,
+          "save_ack_ms": 84.965,
+          "verified_reload_ms": 155.86
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 12,
+          "save_ack_ms": 66.713,
+          "verified_reload_ms": 157.532
+        },
+        {
+          "actor": "banca1",
+          "iteration": 1,
+          "save_ack_ms": 78.915,
+          "verified_reload_ms": 158.066
+        },
+        {
+          "actor": "banca1",
+          "iteration": 2,
+          "save_ack_ms": 81.697,
+          "verified_reload_ms": 166.977
+        },
+        {
+          "actor": "banca1",
+          "iteration": 3,
+          "save_ack_ms": 79.136,
+          "verified_reload_ms": 156.699
+        },
+        {
+          "actor": "banca1",
+          "iteration": 4,
+          "save_ack_ms": 83.718,
+          "verified_reload_ms": 120.002
+        },
+        {
+          "actor": "banca1",
+          "iteration": 5,
+          "save_ack_ms": 82.842,
+          "verified_reload_ms": 160.704
+        },
+        {
+          "actor": "banca1",
+          "iteration": 6,
+          "save_ack_ms": 83.866,
+          "verified_reload_ms": 163.921
+        },
+        {
+          "actor": "banca1",
+          "iteration": 7,
+          "save_ack_ms": 83.279,
+          "verified_reload_ms": 160.063
+        },
+        {
+          "actor": "banca1",
+          "iteration": 8,
+          "save_ack_ms": 83.643,
+          "verified_reload_ms": 166.603
+        },
+        {
+          "actor": "banca1",
+          "iteration": 9,
+          "save_ack_ms": 77.112,
+          "verified_reload_ms": 163.63
+        },
+        {
+          "actor": "banca1",
+          "iteration": 10,
+          "save_ack_ms": 81.241,
+          "verified_reload_ms": 160.319
+        },
+        {
+          "actor": "banca1",
+          "iteration": 11,
+          "save_ack_ms": 83.731,
+          "verified_reload_ms": 160.41
+        },
+        {
+          "actor": "banca1",
+          "iteration": 12,
+          "save_ack_ms": 81.697,
+          "verified_reload_ms": 156.624
+        }
+      ]
+    },
+    {
+      "repetition": 3,
+      "clients": 1,
+      "samples": [
+        {
+          "actor": "gravacao",
+          "iteration": 1,
+          "save_ack_ms": 84.047,
+          "verified_reload_ms": 151.534
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 2,
+          "save_ack_ms": 83.815,
+          "verified_reload_ms": 160.682
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 3,
+          "save_ack_ms": 83.186,
+          "verified_reload_ms": 155.974
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 4,
+          "save_ack_ms": 81.224,
+          "verified_reload_ms": 155.978
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 5,
+          "save_ack_ms": 79.865,
+          "verified_reload_ms": 156.257
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 6,
+          "save_ack_ms": 80.494,
+          "verified_reload_ms": 151.107
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 7,
+          "save_ack_ms": 83.366,
+          "verified_reload_ms": 151.777
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 8,
+          "save_ack_ms": 83.62,
+          "verified_reload_ms": 145.658
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 9,
+          "save_ack_ms": 68.892,
+          "verified_reload_ms": 152.962
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 10,
+          "save_ack_ms": 85.832,
+          "verified_reload_ms": 170.52
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 11,
+          "save_ack_ms": 83.238,
+          "verified_reload_ms": 147.213
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 12,
+          "save_ack_ms": 83.331,
+          "verified_reload_ms": 157.276
+        }
+      ]
+    },
+    {
+      "repetition": 3,
+      "clients": 2,
+      "samples": [
+        {
+          "actor": "gravacao",
+          "iteration": 1,
+          "save_ack_ms": 68.716,
+          "verified_reload_ms": 149.49
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 2,
+          "save_ack_ms": 69.159,
+          "verified_reload_ms": 151.473
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 3,
+          "save_ack_ms": 84.162,
+          "verified_reload_ms": 151.616
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 4,
+          "save_ack_ms": 81.936,
+          "verified_reload_ms": 165.338
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 5,
+          "save_ack_ms": 84.323,
+          "verified_reload_ms": 152.292
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 6,
+          "save_ack_ms": 83.865,
+          "verified_reload_ms": 160.528
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 7,
+          "save_ack_ms": 84.863,
+          "verified_reload_ms": 160.252
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 8,
+          "save_ack_ms": 69.565,
+          "verified_reload_ms": 158.928
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 9,
+          "save_ack_ms": 83.966,
+          "verified_reload_ms": 172.038
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 10,
+          "save_ack_ms": 66.384,
+          "verified_reload_ms": 154.733
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 11,
+          "save_ack_ms": 66.48,
+          "verified_reload_ms": 166.693
+        },
+        {
+          "actor": "gravacao",
+          "iteration": 12,
+          "save_ack_ms": 81.648,
+          "verified_reload_ms": 153.628
+        },
+        {
+          "actor": "banca1",
+          "iteration": 1,
+          "save_ack_ms": 67.87,
+          "verified_reload_ms": 149.825
+        },
+        {
+          "actor": "banca1",
+          "iteration": 2,
+          "save_ack_ms": 68.808,
+          "verified_reload_ms": 152.617
+        },
+        {
+          "actor": "banca1",
+          "iteration": 3,
+          "save_ack_ms": 71.431,
+          "verified_reload_ms": 158.862
+        },
+        {
+          "actor": "banca1",
+          "iteration": 4,
+          "save_ack_ms": 83.698,
+          "verified_reload_ms": 163.302
+        },
+        {
+          "actor": "banca1",
+          "iteration": 5,
+          "save_ack_ms": 68.495,
+          "verified_reload_ms": 155.218
+        },
+        {
+          "actor": "banca1",
+          "iteration": 6,
+          "save_ack_ms": 78.954,
+          "verified_reload_ms": 158.594
+        },
+        {
+          "actor": "banca1",
+          "iteration": 7,
+          "save_ack_ms": 79.255,
+          "verified_reload_ms": 158.299
+        },
+        {
+          "actor": "banca1",
+          "iteration": 8,
+          "save_ack_ms": 82.101,
+          "verified_reload_ms": 153.354
+        },
+        {
+          "actor": "banca1",
+          "iteration": 9,
+          "save_ack_ms": 83.97,
+          "verified_reload_ms": 171.468
+        },
+        {
+          "actor": "banca1",
+          "iteration": 10,
+          "save_ack_ms": 85.12,
+          "verified_reload_ms": 155.478
+        },
+        {
+          "actor": "banca1",
+          "iteration": 11,
+          "save_ack_ms": 80.705,
+          "verified_reload_ms": 162.532
+        },
+        {
+          "actor": "banca1",
+          "iteration": 12,
+          "save_ack_ms": 70.221,
+          "verified_reload_ms": 153.205
+        }
+      ]
+    }
+  ],
+  "served_asset_sha256": {
+    "js/app.js": "fd89694a519d832895893962b98cb2baf4b5bf61873647ec20f2a9eac5b014bf",
+    "css/app.css": "6933509b41e4ae1b160395b4f9fd08aae4d7ec20304f374e8a7b1cf0ccb38035"
+  }
+}

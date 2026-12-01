@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="1008pt" height="567pt" viewBox="0 0 1008 567" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.6.3, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 567
+L 1008 567
+L 1008 0
+L 0 0
+z
+" style="fill: #ffffff"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 152.64 198.36
+Q 328.32 198.36 502.155244 198.36
+" clip-path="url(#p7e2525811e)" style="fill: none; stroke: #006a62; stroke-width: 1.65; stroke-linecap: round"/>
+    <path d="M 496.155244 195.36
+L 502.155244 198.36
+L 496.155244 201.36
+L 496.155244 195.36
+z
+" clip-path="url(#p7e2525811e)" style="fill: #006a62; stroke: #006a62; stroke-width: 1.65; stroke-linecap: round"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 504 245.88
+Q 328.32 245.88 154.484756 245.88
+" clip-path="url(#p7e2525811e)" style="fill: none; stroke: #006a62; stroke-width: 1.65; stroke-linecap: round"/>
+    <path d="M 160.484756 248.88
+L 154.484756 245.88
+L 160.484756 242.88
+L 160.484756 248.88
+z
+" clip-path="url(#p7e2525811e)" style="fill: #006a62; stroke: #006a62; stroke-width: 1.65; stroke-linecap: round"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 856.8 292.68
+Q 680.4 292.68 505.844756 292.68
+" clip-path="url(#p7e2525811e)" style="fill: none; stroke: #254e87; stroke-width: 1.65; stroke-linecap: round"/>
+    <path d="M 511.844756 295.68
+L 505.844756 292.68
+L 511.844756 289.68
+L 511.844756 295.68
+z
+" clip-path="url(#p7e2525811e)" style="fill: #254e87; stroke: #254e87; stroke-width: 1.65; stroke-linecap: round"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 504 340.92
+Q 680.4 340.92 854.955244 340.92
+" clip-path="url(#p7e2525811e)" style="fill: none; stroke: #254e87; stroke-width: 1.65; stroke-linecap: round"/>
+    <path d="M 848.955244 337.92
+L 854.955244 340.92
+L 848.955244 343.92
+L 848.955244 337.92
+z
+" clip-path="url(#p7e2525811e)" style="fill: #254e87; stroke: #254e87; stroke-width: 1.65; stroke-linecap: round"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 856.8 427.32
+Q 680.4 427.32 505.844756 427.32
+" clip-path="url(#p7e2525811e)" style="fill: none; stroke: #006a62; stroke-width: 1.65; stroke-linecap: round"/>
+    <path d="M 511.844756 430.32
+L 505.844756 427.32
+L 511.844756 424.32
+L 511.844756 430.32
+z
+" clip-path="url(#p7e2525811e)" style="fill: #006a62; stroke: #006a62; stroke-width: 1.65; stroke-linecap: round"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 504 474.84
+Q 680.4 474.84 854.955244 474.84
+" clip-path="url(#p7e2525811e)" style="fill: none; stroke: #006a62; stroke-width: 1.65; stroke-linecap: round"/>
+    <path d="M 848.955244 471.84
+L 854.955244 474.84
+L 848.955244 477.84
+L 848.955244 471.84
+z
+" clip-path="url(#p7e2525811e)" style="fill: #006a62; stroke: #006a62; stroke-width: 1.65; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_1">
+    <path d="M 152.64 487.8
+L 152.64 162.36
+" clip-path="url(#p7e2525811e)" style="fill: none; stroke-dasharray: 2.2,3.3; stroke-dashoffset: 0; stroke: #b6c7cd; stroke-width: 1.1"/>
+   </g>
+   <g id="line2d_2">
+    <path d="M 504 487.8
+L 504 162.36
+" clip-path="url(#p7e2525811e)" style="fill: none; stroke-dasharray: 2.2,3.3; stroke-dashoffset: 0; stroke: #b6c7cd; stroke-width: 1.1"/>
+   </g>
+   <g id="line2d_3">
+    <path d="M 856.8 487.8
+L 856.8 162.36
+" clip-path="url(#p7e2525811e)" style="fill: none; stroke-dasharray: 2.2,3.3; stroke-dashoffset: 0; stroke: #b6c7cd; stroke-width: 1.1"/>
+   </g>
+   <g id="text_1">
+    <text style="fill: #142f40; font: 700 29px 'DejaVu Sans'; text-anchor: start" x="54" y="57.24" transform="rotate(-0 54 57.24)">Duas pessoas editam a mesma seção</text>
+   </g>
+   <g id="text_2">
+    <text style="fill: #49616d; font: 14px 'DejaVu Sans'; text-anchor: start" x="55.44" y="91.8" transform="rotate(-0 55.44 91.8)">Exemplo com dois usuários autorizados. Cada edição parte da revisão que a pessoa leu.</text>
+   </g>
+   <g id="text_3">
+    <text style="fill: #254e87; font: 700 17px 'DejaVu Sans'; text-anchor: middle" x="152.64" y="143.64" transform="rotate(-0 152.64 143.64)">Lia · editora</text>
+   </g>
+   <g id="text_4">
+    <text style="fill: #254e87; font: 700 17px 'DejaVu Sans'; text-anchor: middle" x="504" y="143.64" transform="rotate(-0 504 143.64)">Instantflow</text>
+   </g>
+   <g id="text_5">
+    <text style="fill: #254e87; font: 700 17px 'DejaVu Sans'; text-anchor: middle" x="856.8" y="143.64" transform="rotate(-0 856.8 143.64)">Caio · editor</text>
+   </g>
+   <g id="text_6">
+    <text style="fill: #142f40; font: 12.3px 'DejaVu Sans'; text-anchor: middle" x="328.32" y="187.881984" transform="rotate(-0 328.32 187.881984)">Salva a partir da revisão 7</text>
+   </g>
+   <g id="text_7">
+    <text style="fill: #142f40; font: 12.3px 'DejaVu Sans'; text-anchor: middle" x="328.32" y="235.401984" transform="rotate(-0 328.32 235.401984)">Grava e confirma a revisão 8</text>
+   </g>
+   <g id="text_8">
+    <text style="fill: #142f40; font: 12.3px 'DejaVu Sans'; text-anchor: middle" x="680.4" y="282.201984" transform="rotate(-0 680.4 282.201984)">Tenta salvar a partir da revisão 7</text>
+   </g>
+   <g id="text_9">
+    <text style="fill: #142f40; font: 12.3px 'DejaVu Sans'; text-anchor: middle" x="680.4" y="330.441984" transform="rotate(-0 680.4 330.441984)">Sinaliza conflito e preserva o rascunho</text>
+   </g>
+   <g id="text_10">
+    <g id="patch_8">
+     <path d="M 750.762187 397.725562
+L 962.837812 397.725562
+L 962.837812 364.754437
+L 750.762187 364.754437
+z
+" style="fill: #ffffff"/>
+    </g>
+    <text style="fill: #254e87; font: 700 12px 'DejaVu Sans'" transform="translate(754.722188 377.832562)">Compara os valores e reaplica</text>
+    <text style="fill: #254e87; font: 700 12px 'DejaVu Sans'" transform="translate(782.52375 391.269937)">o conteúdo escolhido.</text>
+   </g>
+   <g id="text_11">
+    <text style="fill: #142f40; font: 12.3px 'DejaVu Sans'; text-anchor: middle" x="680.4" y="416.841984" transform="rotate(-0 680.4 416.841984)">Salva a partir da revisão 8</text>
+   </g>
+   <g id="text_12">
+    <text style="fill: #142f40; font: 12.3px 'DejaVu Sans'; text-anchor: middle" x="680.4" y="464.361984" transform="rotate(-0 680.4 464.361984)">Grava e confirma a revisão 9</text>
+   </g>
+   <g id="text_13">
+    <text style="fill: #49616d; font: 13px 'DejaVu Sans'; text-anchor: start" x="57.6" y="527.4" transform="rotate(-0 57.6 527.4)">Em seções diferentes, os dois salvamentos podem ser aceitos se a etapa permanecer a mesma.</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p7e2525811e">
+   <rect x="0" y="0" width="1008" height="567"/>
+  </clipPath>
+ </defs>
+</svg>
