@@ -58,7 +58,7 @@ defmodule Instantflow.Sprint11SupportedRecoveryTest do
 
       before_migration = snapshot(tables)
 
-      assert [20_261_106_140_436, 20_261_106_165_113] =
+      assert [20_261_106_140_436, 20_261_106_165_113, 20_261_201_022_923] =
                Ecto.Migrator.run(OperatorRepo, migrations, :up, all: true, log: false)
 
       frozen = snapshot(tables)
@@ -66,7 +66,7 @@ defmodule Instantflow.Sprint11SupportedRecoveryTest do
       assert Map.delete(frozen, "schema_migrations") ==
                Map.delete(before_migration, "schema_migrations")
 
-      tables = tables ++ ["workflow_catalog_generations"]
+      tables = tables ++ ["workflow_catalog_generations", "organization_roles"]
       frozen = snapshot(tables)
 
       assert Enum.sort(
@@ -97,6 +97,10 @@ defmodule Instantflow.Sprint11SupportedRecoveryTest do
                Enum.sort([[first.admin.organization_id], [other.admin.organization_id]])
 
       for f <- [first, other] do
+        recovered_admin = Identity.scope(f.admin.user_id, f.admin.organization_id)
+        assert Access.permitted?(recovered_admin, "finance_allocator", f.admin.department_id)
+        assert Access.permitted?(recovered_admin, "finance_view", f.admin.department_id)
+        refute Access.permitted?(recovered_admin, "finance_reverser", f.admin.department_id)
         assert {:ok, recovered} = WorkflowRuntime.get(f.admin, f.ticket)
         assert recovered.ticket.workflow_version_id == f.equipment.id
         assert {:ok, file} = PrivateDocuments.download(f.customer, f.document.object_key)

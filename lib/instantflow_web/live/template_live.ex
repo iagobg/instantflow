@@ -2,7 +2,7 @@ defmodule InstantflowWeb.TemplateLive do
   use InstantflowWeb, :live_view
   import InstantflowWeb.WorkflowGraphComponents
   import InstantflowWeb.AuthoringPanels, only: [workspace_panel: 1, participant_preview_panel: 1]
-  alias Instantflow.{Identity, WorkflowCatalog, WorkflowCatalog.Templates}
+  alias Instantflow.{Access, Identity, WorkflowCatalog, WorkflowCatalog.Templates}
 
   alias Instantflow.WorkflowCatalog.{
     ActorSelectors,
@@ -65,12 +65,12 @@ defmodule InstantflowWeb.TemplateLive do
 
   def mount(_, _, socket) do
     if Identity.admin?(socket.assigns.current_scope) do
-      if connected?(socket),
-        do:
-          Phoenix.PubSub.subscribe(
-            Instantflow.PubSub,
-            Identity.department_topic(socket.assigns.current_scope)
-          )
+      scope = socket.assigns.current_scope
+
+      if connected?(socket) do
+        Phoenix.PubSub.subscribe(Instantflow.PubSub, Identity.department_topic(scope))
+        Phoenix.PubSub.subscribe(Instantflow.PubSub, Access.roles_topic(scope))
+      end
 
       {:ok,
        assign(socket,
@@ -96,6 +96,7 @@ defmodule InstantflowWeb.TemplateLive do
          item_form: to_form(Authoring.form(), as: :item),
          picker: to_form(%{}, as: :picker),
          finance_account_form: to_form(%{}, as: :new_finance_account),
+         local_roles: local_role_options(scope),
          budget_options: Instantflow.Finance.binding_options(socket.assigns.current_scope),
          department_options: Identity.department_options(socket.assigns.current_scope)
        )}
@@ -875,11 +876,10 @@ defmodule InstantflowWeb.TemplateLive do
 
     socket
     |> publication_controls(review.draft)
+    |> publication_audience(review.draft)
     |> assign(
       draft: review.draft,
       published_number: review.published_number,
-      published_requesters: role_names(review.draft, d["creation"]["roles"]),
-      published_reviewers: reviewer_names(review.draft),
       preview: nil,
       review_errors: errors,
       section_errors: Enum.frequencies_by(errors, & &1.panel),
@@ -931,8 +931,6 @@ defmodule InstantflowWeb.TemplateLive do
         |> Enum.sort(),
       section_options: Enum.map(d["sections"], &{&1["label"], &1["key"]}),
       transition_options: Enum.map(d["transitions"], &{&1["label"], &1["key"]}),
-      local_roles:
-        Enum.map(Instantflow.Access.binding_roles(), &{TemplatesLive.role_label(&1), &1}),
       collection_options: Enum.map(@labels, fn {k, v} -> {v, k} end) |> Enum.sort(),
       field_types: Enum.map(Authoring.field_types(), &{@field_labels[&1], &1})
     )
@@ -1222,6 +1220,13 @@ defmodule InstantflowWeb.TemplateLive do
      )}
   end
 
+  def handle_info(:roles_changed, socket) do
+    {:noreply,
+     socket
+     |> assign(:local_roles, local_role_options(socket.assigns.current_scope))
+     |> publication_audience(socket.assigns.draft)}
+  end
+
   def handle_info(event, socket) when event in [:workspaces_changed, :permissions_changed] do
     case socket.assigns.draft do
       %{published_version_id: id} = draft when is_integer(id) ->
@@ -1269,17 +1274,37 @@ defmodule InstantflowWeb.TemplateLive do
     end
   end
 
-  defp reviewer_names(draft) do
-    roles =
+  defp local_role_options(scope) do
+    accounts =
+      Enum.map(
+        Access.membership_roles(),
+        &{ActorSelectorComponents.membership_role_label(&1), &1}
+      )
+
+    organization = Enum.map(Access.list_roles(scope), &{&1.name, &1.key})
+    [{"Papéis da organização", organization}, {"Perfis de acesso", accounts}]
+  end
+
+  defp publication_audience(socket, draft) do
+    labels =
+      for {_group, options} <- socket.assigns.local_roles,
+          {label, key} <- options,
+          into: %{},
+          do: {key, label}
+
+    review_roles =
       for edge <- draft.definition["transitions"],
           actor <- edge["actors"],
           actor["scope"] != "requester",
           do: actor["role"]
 
-    role_names(draft, roles)
+    assign(socket,
+      published_requesters: role_names(draft, draft.definition["creation"]["roles"], labels),
+      published_reviewers: role_names(draft, review_roles, labels)
+    )
   end
 
-  defp role_names(draft, keys) do
+  defp role_names(draft, keys, labels) do
     for role <- draft.definition["role_requirements"], role["key"] in keys do
       profiles = get_in(draft.bindings, ["roles", role["key"]]) || []
 
@@ -1287,7 +1312,7 @@ defmodule InstantflowWeb.TemplateLive do
         do: role["label"],
         else:
           role["label"] <>
-            " (" <> Enum.map_join(profiles, ", ", &TemplatesLive.role_label/1) <> ")"
+            " (" <> Enum.map_join(profiles, ", ", &Map.get(labels, &1, &1)) <> ")"
     end
   end
 
@@ -1580,7 +1605,10 @@ defmodule InstantflowWeb.TemplateLive do
             </section>
             <section id="panel-authoring-people" data-editor-panel="authoring-people">
               <h2 id="authoring-people" tabindex="-1">Quem desempenha cada papel</h2><p>
-                Selecione os perfis locais para cada papel do processo. Por exemplo, o papel Revisor pode usar o perfil Colaborador. Em Equipe, você pode criar departamentos e conceder permissões.
+                Associe os papéis do processo aos papéis da organização. Em <.link navigate={
+                  ~p"/o/#{@current_scope.organization.slug}/equipe#team-roles"
+                }>Equipe</.link>,
+                você pode criar papéis e atribuí-los às pessoas por departamento.
               </p><.form
                 for={@mapping_form}
                 id="template-mappings"

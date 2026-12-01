@@ -1,10 +1,16 @@
 defmodule InstantflowWeb.CalculationsLive do
   use InstantflowWeb, :live_view
+  alias Instantflow.Access
   alias Instantflow.Calculations.Catalogue
   alias Instantflow.WorkflowCatalog.Interchange
   alias InstantflowWeb.RuntimeErrors
 
   def mount(_, _, socket) do
+    scope = socket.assigns.current_scope
+
+    if connected?(socket),
+      do: Phoenix.PubSub.subscribe(Instantflow.PubSub, Access.roles_topic(scope))
+
     socket =
       socket
       |> assign(
@@ -12,7 +18,8 @@ defmodule InstantflowWeb.CalculationsLive do
         form: to_form(%{}, as: :script),
         source_text: nil,
         workflow_json: nil,
-        verifying: false
+        verifying: false,
+        role_options: Catalogue.allowlist_options(scope)
       )
       |> allow_upload(:script_file, accept: ~w(.py), max_entries: 1, max_file_size: 32_768)
 
@@ -31,7 +38,7 @@ defmodule InstantflowWeb.CalculationsLive do
     params =
       Map.new(attrs, fn {key, value} ->
         {key,
-         if(key in ~w(input_schema output_schema fixtures allowed_roles),
+         if(key in ~w(input_schema output_schema fixtures),
            do: Jason.encode!(value, pretty: true),
            else: value
          )}
@@ -58,7 +65,6 @@ defmodule InstantflowWeb.CalculationsLive do
     with {:ok, input} <- Interchange.decode(params["input_schema"] || ""),
          {:ok, output} <- Interchange.decode(params["output_schema"] || ""),
          {:ok, fixtures} <- Interchange.decode(params["fixtures"] || ""),
-         {:ok, roles} <- Interchange.decode(params["allowed_roles"] || ""),
          {:ok, _} <-
            Catalogue.register(socket.assigns.current_scope, %{
              "key" => params["key"],
@@ -67,7 +73,7 @@ defmodule InstantflowWeb.CalculationsLive do
              "input_schema" => input,
              "output_schema" => output,
              "fixtures" => fixtures,
-             "allowed_roles" => roles
+             "allowed_roles" => List.wrap(params["allowed_roles"]) -- [""]
            }) do
       reload(
         put_flash(
@@ -113,7 +119,7 @@ defmodule InstantflowWeb.CalculationsLive do
   end
 
   def handle_event("workflow-example", %{"id" => id}, socket) do
-    with true <- Instantflow.Access.role?(socket.assigns.current_scope, ["python_binder"]),
+    with true <- Access.permitted?(socket.assigns.current_scope, "python_binder"),
          {:ok, scripts} <- Catalogue.list(socket.assigns.current_scope),
          script when not is_nil(script) <- Enum.find(scripts, &(to_string(&1.id) == id)) do
       definition = Instantflow.Calculations.Demo.definition(script.key, script.digest)
@@ -151,7 +157,11 @@ defmodule InstantflowWeb.CalculationsLive do
   end
 
   def handle_info(:reconcile, socket), do: reload(assign(socket, source_text: nil))
-  def handle_info(:permissions_changed, socket), do: reload(assign(socket, source_text: nil))
+  def handle_info(:permissions_changed, socket), do: reload(refresh_role_options(socket))
+  def handle_info(:roles_changed, socket), do: {:noreply, refresh_role_options(socket)}
+
+  defp refresh_role_options(socket),
+    do: assign(socket, :role_options, Catalogue.allowlist_options(socket.assigns.current_scope))
 
   defp reload(socket) do
     case Catalogue.list(socket.assigns.current_scope) do
@@ -176,13 +186,13 @@ defmodule InstantflowWeb.CalculationsLive do
         <p>Execução desativada por padrão. Registrar ou importar um fluxo não ativa código.
           O operador deve validar o executor gVisor antes de habilitar cálculos.</p>
         <button
-          :if={Instantflow.Access.role?(@current_scope, ["python_author"])}
+          :if={Access.permitted?(@current_scope, "python_author")}
           id="load-trip-example"
           class="btn"
           phx-click="example"
         >Carregar exemplo de passeio</button>
         <.form
-          :if={Instantflow.Access.role?(@current_scope, ["python_author"])}
+          :if={Access.permitted?(@current_scope, "python_author")}
           for={@form}
           id="script-form"
           phx-change="validate"
@@ -226,7 +236,10 @@ defmodule InstantflowWeb.CalculationsLive do
           />
           <.input
             field={@form[:allowed_roles]}
-            label="Perfis locais autorizados (lista JSON)"
+            type="select"
+            multiple
+            options={@role_options}
+            label="Papéis autorizados a usar o cálculo"
             required
           />
           <button id="register-script" class="btn primary" phx-disable-with="Registrando…">Registrar nova versão</button>
@@ -241,7 +254,7 @@ defmodule InstantflowWeb.CalculationsLive do
         <article :for={{id, script} <- @streams.scripts} id={id} class="card">
           <h2>{script.key}</h2><p>Referência imutável: {script.digest}</p>
           <button
-            :if={Instantflow.Access.role?(@current_scope, ["python_binder"])}
+            :if={Access.permitted?(@current_scope, "python_binder")}
             id={"workflow-example-#{script.id}"}
             class="btn"
             phx-click="workflow-example"
@@ -253,14 +266,14 @@ defmodule InstantflowWeb.CalculationsLive do
               else: "Aguardando verificação"}
           </p>
           <button
-            :if={Instantflow.Access.role?(@current_scope, ["python_source"])}
+            :if={Access.permitted?(@current_scope, "python_source")}
             id={"source-script-#{script.id}"}
             phx-click="source"
             phx-value-id={script.id}
             class="btn"
           >Revisar código</button>
           <button
-            :if={Instantflow.Access.role?(@current_scope, ["python_reviewer"])}
+            :if={Access.permitted?(@current_scope, "python_reviewer")}
             id={"verify-script-#{script.id}"}
             phx-click="verify"
             phx-value-id={script.id}
@@ -270,7 +283,7 @@ defmodule InstantflowWeb.CalculationsLive do
           <button
             :if={
               not script.enabled and script.verified and
-                Instantflow.Access.role?(@current_scope, ["python_reviewer"])
+                Access.permitted?(@current_scope, "python_reviewer")
             }
             id={"activate-script-#{script.id}"}
             phx-click="activation"
@@ -279,7 +292,7 @@ defmodule InstantflowWeb.CalculationsLive do
             class="btn"
           >Ativar versão revisada</button>
           <button
-            :if={script.enabled and Instantflow.Access.role?(@current_scope, ["python_reviewer"])}
+            :if={script.enabled and Access.permitted?(@current_scope, "python_reviewer")}
             id={"disable-script-#{script.id}"}
             phx-click="activation"
             phx-value-id={script.id}

@@ -6,10 +6,12 @@
 #visit-order summary, #process-finance-setup summary, #other-case-actions summary {
   cursor: pointer; color: var(--if-accent-text); font-weight: 600;
 }
-#team-departments, #team-invitation { margin: .5rem 0 1rem; }
-#team-departments > summary, #team-invitation > summary, #process-finance-setup summary, .visit-disclosure > summary,
+#team-departments, #team-invitation, #team-roles { margin: .5rem 0 1rem; }
+#team-departments > summary, #team-invitation > summary, #team-roles > summary, #process-finance-setup summary, .visit-disclosure > summary,
 #other-case-actions summary, #visit-navigation summary, #visit-order summary { padding: .5rem 0; }
-#team-departments form, #team-invitation form { max-width: 36rem; }
+#team-departments form, #team-invitation form, #team-roles form { max-width: 36rem; }
+#organization-roles { margin-block-start: 1rem; max-width: 50rem; }
+.role-permissions { display: block; color: var(--if-text-muted); }
 #staff { border-block-start: 1px solid var(--if-border); }
 #staff article { border-block-end: 1px solid var(--if-border); }
 #staff summary {

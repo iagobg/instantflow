@@ -5,7 +5,7 @@ defmodule Instantflow.Organizations.Operator do
   alias Instantflow.Identity.{Department, Invitation, Membership, Organization, User}
   alias Instantflow.Organizations.Event
 
-  def provision(operator, slug, name, email, key) do
+  def provision(operator, slug, name, email, key, role_preset \\ "empty") do
     email = Instantflow.Identity.normalize_email(email)
 
     if not Regex.match?(~r/^[a-z][a-z0-9-]{1,62}$/, slug),
@@ -14,7 +14,14 @@ defmodule Instantflow.Organizations.Operator do
     if not is_binary(operator) or operator == "" or name == "" or key == "",
       do: raise(ArgumentError, "Operador, nome e chave são obrigatórios")
 
-    digest = :crypto.hash(:sha256, :erlang.term_to_binary({slug, name, email})) |> Base.encode16()
+    unless role_preset in ["empty", "school"],
+      do: raise(ArgumentError, "Selecione empty ou school para o catálogo inicial de papéis.")
+
+    # Preserve bootstrap receipts created with the original five-argument command.
+    payload =
+      if role_preset == "empty", do: {slug, name, email}, else: {slug, name, email, role_preset}
+
+    digest = :crypto.hash(:sha256, :erlang.term_to_binary(payload)) |> Base.encode16()
     event_key = "provision:#{key}:#{digest}"
 
     Repo.transaction(fn ->
@@ -32,7 +39,12 @@ defmodule Instantflow.Organizations.Operator do
 
       case Repo.get_by(Organization, slug: slug) do
         nil ->
+          %{rows: [[previous]]} =
+            Repo.query!("SELECT current_setting('instantflow.role_preset', true)")
+
+          Repo.query!("SELECT set_config('instantflow.role_preset', $1, true)", [role_preset])
           organization = Repo.insert!(%Organization{slug: slug, name: name})
+          Repo.query!("SELECT set_config('instantflow.role_preset', $1, true)", [previous || ""])
 
           department =
             Repo.insert!(%Department{organization_id: organization.id, name: "Administração"})

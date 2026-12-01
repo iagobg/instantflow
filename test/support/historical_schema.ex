@@ -10,9 +10,24 @@ defmodule Instantflow.HistoricalSchema do
     )
 
     OperatorRepo.query!("GRANT SELECT ON workflow_catalog_generations TO instantflow_runtime")
+
+    # Expose the two fixed finance profiles used by the historical fixture to
+    # today's grant reader. The view cannot store roles and is removed before migration.
+    OperatorRepo.query!("""
+    CREATE VIEW organization_roles AS
+    SELECT o.id * 2 + r.position AS id, o.id AS organization_id, r.key, r.key AS name,
+           ARRAY['finance_view', r.key]::text[] AS permissions, 1 AS revision,
+           o.inserted_at, o.updated_at
+    FROM organizations o
+    CROSS JOIN (VALUES (0, 'finance'), (1, 'finance_allocator')) AS r(position, key)
+    WHERE o.id = NULLIF(current_setting('instantflow.organization_id', true), '')::bigint
+    """)
+
+    OperatorRepo.query!("GRANT SELECT ON organization_roles TO instantflow_runtime")
   end
 
   def finish_catalog_seed do
+    OperatorRepo.query!("DROP VIEW organization_roles")
     %{rows: [[0]]} = OperatorRepo.query!("SELECT count(*) FROM workflow_catalog_generations")
     OperatorRepo.query!("DROP TABLE workflow_catalog_generations")
   end

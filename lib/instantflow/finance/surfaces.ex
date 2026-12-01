@@ -31,19 +31,18 @@ defmodule Instantflow.Finance.Surfaces do
           current = bound && Repo.get(Account, bound)
           summaries = if allowed?, do: summaries(scope, version, spec, current), else: []
 
+          can_allocate? =
+            current != nil and
+              Access.permitted?(scope, "finance_allocator", current.department_id)
+
           %{
             summaries: summaries,
             setup_error: if(allowed? and is_nil(current), do: :invalid_budget),
             scope: spec["scope"],
             can_create?: scope.role == "admin",
-            can_allocate?:
-              current &&
-                Enum.any?(
-                  Access.profiles(scope),
-                  &(&1.role == "finance_allocator" and &1.department_id == current.department_id)
-                ),
+            can_allocate?: can_allocate?,
             account_options:
-              if(current && Finance.view?(scope, current),
+              if(current && (can_allocate? or Finance.view?(scope, current)),
                 do: [{current.name, current.id}],
                 else: []
               ),

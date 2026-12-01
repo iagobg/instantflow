@@ -130,27 +130,6 @@ defmodule InstantflowWeb.TemplatesLive do
   def message(:duplicate_key), do: "Esta chave já existe. Escolha outra chave."
   def message(_), do: "Não foi possível concluir a ação. Confira os campos e as referências."
 
-  def role_label(role),
-    do:
-      Map.get(
-        %{
-          "admin" => "Administrador",
-          "staff" => "Colaborador",
-          "teacher" => "Professor",
-          "admissions" => "Admissões",
-          "head" => "Coordenação",
-          "finance" => "Financeiro",
-          "finance_allocator" => "Alocação financeira",
-          "finance_reverser" => "Estorno financeiro",
-          "operations" => "Operações",
-          "it" => "TI",
-          "dean" => "Direção",
-          "counselor" => "Orientação"
-        },
-        role,
-        role
-      )
-
   defp upload_message(:too_large), do: "O arquivo excede 1 MiB."
   defp upload_message(:too_many_files), do: "Selecione apenas um arquivo."
   defp upload_message(:not_accepted), do: "Selecione um arquivo .json."

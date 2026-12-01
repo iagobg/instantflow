@@ -80,12 +80,7 @@ defmodule InstantflowWeb.Layouts do
               class="nav-link"
             ><.icon name="hero-share" />Modelos de fluxo</.link>
             <.link
-              :if={
-                Instantflow.Access.role?(
-                  @current_scope,
-                  ~w(python_author python_reviewer python_binder python_source)
-                )
-              }
+              :if={Instantflow.Calculations.Catalogue.accessible?(@current_scope)}
               id="calculations-link"
               navigate={~p"/o/#{@current_scope.organization.slug}/calculos"}
               class="nav-link"

@@ -41,6 +41,7 @@ defmodule Instantflow.Identity do
       )
 
   def department_topic(scope), do: "organization:#{scope.organization_id}:departments"
+  def members_topic(organization_id), do: "organization:#{organization_id}:members"
 
   def department_options(actor), do: Enum.map(departments(actor), &{&1.name, &1.id})
 
@@ -95,7 +96,7 @@ defmodule Instantflow.Identity do
                   preload: [:user, :department],
                   order_by: m.id
               )
-              |> Enum.map(&Instantflow.Access.load/1),
+              |> Instantflow.Access.load_many(),
             else: []
         end,
         []
@@ -241,6 +242,10 @@ defmodule Instantflow.Identity do
         audit(id, user.id, "invitation_accepted", "invitation:#{invitation.id}:accepted")
         user
       end)
+      |> tap(fn
+        {:ok, _user} -> notify_members_changed(id)
+        {:error, _reason} -> :ok
+      end)
     else
       {:error, :invalid_invitation}
     end
@@ -275,6 +280,8 @@ defmodule Instantflow.Identity do
 
     case result do
       {:ok, member} ->
+        notify_members_changed(member.organization_id)
+
         Phoenix.PubSub.broadcast(
           Instantflow.PubSub,
           "organization:#{member.organization_id}:user:#{member.user_id}",
@@ -298,6 +305,14 @@ defmodule Instantflow.Identity do
 
   def lock_scope!(_), do: Repo.rollback(:forbidden)
   defp token, do: Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
+
+  defp notify_members_changed(organization_id),
+    do:
+      Phoenix.PubSub.broadcast(
+        Instantflow.PubSub,
+        members_topic(organization_id),
+        :members_changed
+      )
 
   defp audit(organization_id, actor_id, operation, key),
     do:

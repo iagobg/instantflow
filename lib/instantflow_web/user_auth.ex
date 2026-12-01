@@ -79,6 +79,7 @@ defmodule InstantflowWeb.UserAuth do
               {:ok, {fresh, socket}} ->
                 if(
                   socket.view in [
+                    InstantflowWeb.TeamLive,
                     InstantflowWeb.TemplateLive,
                     InstantflowWeb.TemplatesLive
                   ] and

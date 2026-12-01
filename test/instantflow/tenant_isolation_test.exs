@@ -168,6 +168,7 @@ defmodule Instantflow.TenantIsolationTest do
   test "an existing account must prove ownership; invitation acceptance never overwrites credentials or upgrades membership" do
     f = workflow_fixture()
     b = second_organization(f)
+    Phoenix.PubSub.subscribe(Instantflow.PubSub, Identity.members_topic(b.organization.id))
 
     {:ok, result} =
       Identity.invite(b.admin, %{
@@ -185,11 +186,15 @@ defmodule Instantflow.TenantIsolationTest do
              })
 
     assert Identity.scope(f.requester.user_id, b.organization.id) == nil
+    refute_received :members_changed
     assert {:ok, _} = Identity.accept_invitation(result.token, %{}, f.requester.user)
+    assert_receive :members_changed
     assert Repo.get!(User, f.requester.user_id).password_hash == old_hash
 
     assert {:error, :invalid_invitation} =
              Identity.accept_invitation(result.token, %{}, f.requester.user)
+
+    refute_received :members_changed
 
     {:ok, upgrade} =
       Identity.invite(b.admin, %{

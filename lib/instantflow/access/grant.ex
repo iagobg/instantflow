@@ -6,6 +6,7 @@ defmodule Instantflow.Access.Grant do
     field :membership_id, :integer
     field :department_id, :integer
     field :role, :string
+    field :permissions, {:array, :string}, virtual: true, default: []
     timestamps(type: :utc_datetime)
   end
 end

@@ -247,21 +247,13 @@ defmodule Instantflow.Finance do
       Repo.rollback(:invalid_budget)
   end
 
-  defp permit!(actor, account, role) do
-    unless Enum.any?(
-             Access.profiles(actor),
-             &(&1.role == role and &1.department_id == account.department_id)
-           ),
-           do: Repo.rollback(:forbidden)
+  defp permit!(actor, account, permission) do
+    unless Access.permitted?(actor, permission, account.department_id),
+      do: Repo.rollback(:forbidden)
   end
 
   def view?(actor, account),
-    do:
-      Enum.any?(
-        Access.profiles(actor),
-        &(&1.role in ~w(finance finance_allocator finance_reverser head) and
-            &1.department_id == account.department_id)
-      )
+    do: Access.permitted?(actor, "finance_view", account.department_id)
 
   defp positive?(n), do: is_integer(n) and n > 0 and n <= 1_000_000_000_000
   defp reason?(s), do: is_binary(s) and String.length(String.trim(s)) in 1..2000

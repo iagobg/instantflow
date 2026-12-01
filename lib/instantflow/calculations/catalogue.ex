@@ -5,8 +5,39 @@ defmodule Instantflow.Calculations.Catalogue do
   alias Instantflow.Calculations.{Contract, Review, Script}
   alias Instantflow.WorkflowCatalog.Interchange
 
-  def permit!(actor, role) do
-    unless Access.role?(actor, [role]), do: Repo.rollback(:forbidden)
+  def accessible?(actor) do
+    Enum.any?(
+      ~w(python_author python_reviewer python_binder python_source),
+      &Access.permitted?(actor, &1)
+    )
+  end
+
+  def permit!(actor, permission) do
+    unless Access.permitted?(actor, permission), do: Repo.rollback(:forbidden)
+  end
+
+  def allowlist_options(actor) do
+    Tenant.read(
+      actor,
+      fn scope ->
+        if Access.permitted?(scope, "python_author") do
+          [
+            {"Administrador", "admin"},
+            {"Colaborador", "staff"},
+            {"Participante externo", "external"}
+          ] ++
+            Repo.all(
+              from r in Access.Role,
+                where: r.organization_id == ^scope.organization_id,
+                order_by: [r.name, r.key],
+                select: {r.name, r.key}
+            )
+        else
+          []
+        end
+      end,
+      []
+    )
   end
 
   def register(actor, attrs) do
@@ -22,7 +53,8 @@ defmodule Instantflow.Calculations.Catalogue do
           String.valid?(attrs["source"]) and Contract.digest?(attrs["runtime"]) and
           Contract.schema?(attrs["input_schema"]) and Contract.schema?(attrs["output_schema"]) and
           is_list(attrs["allowed_roles"]) and attrs["allowed_roles"] != [] and
-          Enum.all?(attrs["allowed_roles"], &(&1 in Access.binding_roles() and &1 != "parent")) and
+          "parent" not in attrs["allowed_roles"] and
+          Access.valid_binding_roles?(a.organization_id, attrs["allowed_roles"]) and
           is_list(attrs["fixtures"]) and length(attrs["fixtures"]) in 1..5 and
           Enum.all?(attrs["fixtures"], fn f ->
             is_map(f) and Enum.sort(Map.keys(f)) == ~w(input output) and
@@ -132,8 +164,7 @@ defmodule Instantflow.Calculations.Catalogue do
 
   def list(actor) do
     Tenant.transaction(actor, fn a ->
-      unless Access.role?(a, ~w(python_author python_reviewer python_binder python_source)),
-        do: Repo.rollback(:forbidden)
+      unless accessible?(a), do: Repo.rollback(:forbidden)
 
       Repo.all(
         from s in Script,

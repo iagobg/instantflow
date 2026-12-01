@@ -161,7 +161,7 @@ defmodule Instantflow.WorkflowCatalog.HandoffAuthoringTest do
            )
 
     assert Bindings.errors(model, mappings, 0, :partial) == []
-    fixed = put_in(mappings, ["roles", "reviewer"], ["admissions"])
+    fixed = put_in(mappings, ["roles", "reviewer"], ["staff"])
 
     refute Enum.any?(
              Bindings.errors(model, fixed, 0),

@@ -47,10 +47,12 @@ The script creates uniquely named recovery databases, compares every original co
 ## Operator provisioning and lifecycle
 
 ```sh
-mix instantflow.organizations provision escola-nova 'Escola Nova' admin@nova.example bootstrap-001 --operator 'Operador autorizado'
+mix instantflow.organizations provision escola-nova 'Escola Nova' admin@nova.example bootstrap-001 --role-preset school --operator 'Operador autorizado'
 mix instantflow.organizations suspend escola-nova suspend-001 --operator 'Operador autorizado'
 mix instantflow.organizations resume escola-nova resume-001 --operator 'Operador autorizado'
 ```
+
+New organizations provisioned with this command start with an empty local role catalogue by default. Use `--role-preset school` to install editable roles for the school workflows and calculation example. In both cases the first administrator chooses who receives each role. The migration creates the editable starter roles in existing organizations, preserving grant IDs and the role keys in published workflows. See [local role management](collaboration.md#local-profiles).
 
 Provisioning atomically creates the organization, first department, bootstrap invitation and immutable operator audit event. It does not create an active privileged person or a support impersonation account. The bootstrap invitation is shown once; replay of the same key/content returns the same organization without another grant or token. Changed content fails. A transaction failure leaves no ownerless organization. Invalid inputs do not create partial records. A disabled system identity attributes platform invitations and cannot log in.
 

@@ -226,7 +226,7 @@ defmodule Instantflow.Calculations do
 
     not Instantflow.WorkflowCatalog.Retirement.retired?(version.id) and
       member.active and user.active and review.enabled and review.verified and
-      Access.role?(actor, ["python_execute"]) and Access.role?(actor, script.allowed_roles) and
+      Access.permitted?(actor, "python_execute") and Access.role?(actor, script.allowed_roles) and
       Enum.all?(
         referenced_sections(version, run.spec),
         &Policy.section?(actor, ticket, version, &1, :read)
@@ -360,7 +360,7 @@ defmodule Instantflow.Calculations do
         status: r.status,
         attempts: r.attempts,
         diagnostic: r.diagnostic,
-        controllable: r.membership_id == actor.id and Access.role?(actor, ["python_execute"])
+        controllable: r.membership_id == actor.id and Access.permitted?(actor, "python_execute")
       }
     end)
   end

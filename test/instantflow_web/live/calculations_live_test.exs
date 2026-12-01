@@ -2,7 +2,7 @@ defmodule InstantflowWeb.CalculationsLiveTest do
   use InstantflowWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
   import Instantflow.IdentityFixtures
-  alias Instantflow.{Access, CalculationFixtures}
+  alias Instantflow.{Access, CalculationFixtures, Repo}
   alias Instantflow.Calculations.Catalogue
 
   test "catalogue is unavailable to administrators without script grants", %{conn: conn} do
@@ -14,10 +14,18 @@ defmodule InstantflowWeb.CalculationsLiveTest do
 
   test "registration is inactive and source access is cleared after revocation", %{conn: conn} do
     admin = staff_fixture()
-    {:ok, _} = Access.grant(admin, admin.id, admin.department_id, "python_author")
+
+    {:ok, author} =
+      Access.create_role(admin, %{
+        "name" => "Autor de cálculos",
+        "permissions" => ["python_author"]
+      })
+
+    {:ok, _} = Access.grant(admin, admin.id, admin.department_id, author.key)
     {:ok, {_, grant}} = Access.grant(admin, admin.id, admin.department_id, "python_source")
     {:ok, view, _} = live(login(conn, admin), ~p"/o/horizonte/calculos")
     attrs = CalculationFixtures.attrs()
+    assert has_element?(view, "#script_allowed_roles option[value='#{author.key}']", author.name)
 
     upload =
       file_input(view, "#script-form", :script_file, [
@@ -34,12 +42,13 @@ defmodule InstantflowWeb.CalculationsLiveTest do
         input_schema: Jason.encode!(attrs["input_schema"]),
         output_schema: Jason.encode!(attrs["output_schema"]),
         fixtures: Jason.encode!(attrs["fixtures"]),
-        allowed_roles: Jason.encode!(attrs["allowed_roles"])
+        allowed_roles: [author.key]
       }
     )
     |> render_submit()
 
     {:ok, [script]} = Catalogue.list(admin)
+    assert Repo.get!(Instantflow.Calculations.Script, script.id).allowed_roles == [author.key]
     assert has_element?(view, "#source-script-#{script.id}")
     refute has_element?(view, "#activate-script-#{script.id}")
     view |> element("#source-script-#{script.id}") |> render_click()

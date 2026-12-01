@@ -2,7 +2,7 @@ defmodule Mix.Tasks.Instantflow.Organizations do
   use Mix.Task
   @shortdoc "Operator-only provisioning or lifecycle change (separate database credentials)"
   def run(args) do
-    {opts, args, []} = OptionParser.parse(args, strict: [operator: :string])
+    {opts, args, []} = OptionParser.parse(args, strict: [operator: :string, role_preset: :string])
     operator = Keyword.fetch!(opts, :operator)
     Mix.Task.run("app.start")
     {:ok, pid} = Instantflow.OperatorRepo.start_link()
@@ -10,7 +10,14 @@ defmodule Mix.Tasks.Instantflow.Organizations do
     result =
       case args do
         ["provision", slug, name, email, key] ->
-          Instantflow.Organizations.Operator.provision(operator, slug, name, email, key)
+          Instantflow.Organizations.Operator.provision(
+            operator,
+            slug,
+            name,
+            email,
+            key,
+            opts[:role_preset] || "empty"
+          )
 
         ["suspend", slug, key] ->
           Instantflow.Organizations.Operator.set_status(operator, slug, "suspended", key)
@@ -23,7 +30,7 @@ defmodule Mix.Tasks.Instantflow.Organizations do
 
         _ ->
           Mix.raise(
-            "Use provision SLUG NAME EMAIL KEY, suspend SLUG KEY or resume SLUG KEY, with --operator NAME"
+            "Use provision SLUG NAME EMAIL KEY [--role-preset empty|school], suspend SLUG KEY or resume SLUG KEY, with --operator NAME"
           )
       end
 

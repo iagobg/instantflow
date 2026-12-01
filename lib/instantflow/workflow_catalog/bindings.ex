@@ -7,7 +7,7 @@ defmodule Instantflow.WorkflowCatalog.Bindings do
   This module checks local mappings and correction-role separation. It never grants access.
   """
   import Ecto.Query
-  alias Instantflow.Repo
+  alias Instantflow.{Access, Repo}
   alias Instantflow.Identity.Department
   alias Instantflow.Finance.Account
 
@@ -19,6 +19,7 @@ defmodule Instantflow.WorkflowCatalog.Bindings do
   def errors(d, %{"roles" => roles, "departments" => departments} = bindings, org, mode)
       when is_map(roles) and is_map(departments) and mode in [:complete, :partial] do
     budgets = Map.get(bindings, "budgets", %{})
+    local_roles = bound_role_keys(roles, org)
 
     unknown =
       for key <- Map.keys(bindings),
@@ -28,7 +29,7 @@ defmodule Instantflow.WorkflowCatalog.Bindings do
     unknown ++
       group_errors(roles, Enum.map(d["role_requirements"], & &1["key"]), mode, "roles", fn list ->
         is_list(list) and list != [] and Enum.uniq(list) == list and
-          Enum.all?(list, &(&1 in Instantflow.Access.binding_roles()))
+          Enum.all?(list, &MapSet.member?(local_roles, &1))
       end) ++
       handoff_errors(d, roles, mode) ++
       group_errors(departments, keys(d, "department"), mode, "departments", fn id ->
@@ -48,6 +49,13 @@ defmodule Instantflow.WorkflowCatalog.Bindings do
   end
 
   def errors(_, _, _, _), do: ["mapeamentos: informe os grupos roles e departments."]
+
+  defp bound_role_keys(roles, org) when is_map(roles) do
+    keys = for {_symbol, list} <- roles, is_list(list), key <- list, is_binary(key), do: key
+    MapSet.new(Access.binding_keys(org, keys))
+  end
+
+  defp bound_role_keys(_, _), do: MapSet.new()
 
   defp handoff_errors(_, _, :partial), do: []
 

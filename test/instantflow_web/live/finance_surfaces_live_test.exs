@@ -93,5 +93,26 @@ defmodule InstantflowWeb.FinanceSurfacesLiveTest do
     page |> element("#process-finance-allocate") |> render_click()
 
     assert has_element?(page, "#process-finance-accounts .available dd", "R$ 9.402,50")
+
+    for role <- Instantflow.Access.list_roles(f.admin),
+        role.key in ~w(finance finance_allocator) do
+      assert {:ok, _} =
+               Instantflow.Access.update_role(f.admin, role.key, %{
+                 "revision" => role.revision,
+                 "permissions" => role.permissions -- ["finance_view"]
+               })
+    end
+
+    refute has_element?(page, "#process-finance-accounts .available dd")
+
+    page
+    |> form("#process-finance-allocation",
+      finance_allocation: %{account_id: f.account.id, reais: "1,00", reason: "Ajuste"}
+    )
+    |> render_submit()
+
+    assert has_element?(page, "#finance-allocation-review", "R$ 1,00")
+    page |> element("#process-finance-allocate") |> render_click()
+    assert Repo.reload!(f.account).allocated == 940_350
   end
 end

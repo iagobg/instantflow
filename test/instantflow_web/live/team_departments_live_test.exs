@@ -3,32 +3,19 @@ defmodule InstantflowWeb.TeamDepartmentsLiveTest do
   import Phoenix.LiveViewTest
   import Instantflow.IdentityFixtures
   alias Instantflow.{Identity, OperatorRepo, Repo}
-  alias Instantflow.Identity.{Department, Membership, Organization}
+  alias Instantflow.Access.Role
+  alias Instantflow.Identity.{Department, Membership, Organization, User}
   alias Instantflow.WorkflowCatalog.Draft
   alias Instantflow.WorkflowRuntime.Ticket
 
   @password "fictional-password-123"
 
-  test "a new organization can set up and complete a cross-department approval" do
-    previous = OperatorRepo.put_dynamic_repo(Repo)
-
-    provision =
-      try do
-        Instantflow.Organizations.Operator.provision(
-          "test",
-          "oficina",
-          "Oficina",
-          "admin@example.test",
-          "bootstrap"
-        )
-      after
-        OperatorRepo.put_dynamic_repo(previous)
-      end
-
-    assert {:ok, %{token: admin_code, organization: org}} = provision
-    admin = accept_and_login(admin_code, "Administrador", "admin@example.test")
+  test "a new organization can grant its own editorial roles and complete a cross-department approval" do
+    {org, admin} = provision_admin("oficina", "Oficina")
     {:ok, team, _} = live(admin, ~p"/o/oficina/equipe")
     {:ok, models, _} = live(admin, ~p"/o/oficina/modelos")
+    refute has_element?(team, "#organization-roles article")
+    refute has_element?(team, "select[id^='grant-role-'] option", "Professor")
 
     models
     |> form("#new-workflow-form", workflow: %{key: "approval", name: "Aprovação interna"})
@@ -37,25 +24,46 @@ defmodule InstantflowWeb.TeamDepartmentsLiveTest do
     draft = Repo.one!(Draft)
     {:ok, editor, _} = live(admin, ~p"/o/oficina/modelos/#{draft.id}")
 
-    projects = create_department(team, "Projetos", org.id)
-    purchases = create_department(team, "Compras", org.id)
+    preparation = create_department(team, "Preparação", org.id)
+    editorial = create_department(team, "Revisão editorial", org.id)
 
     assert has_element?(
              editor,
-             "#mapping-department-responsible option[value='#{purchases.id}']",
-             "Compras"
+             "#mapping-department-responsible option[value='#{editorial.id}']",
+             editorial.name
            )
 
-    assert has_element?(team, "select[id^='grant-department-'] option[value='#{purchases.id}']")
+    assert has_element?(team, "select[id^='grant-department-'] option[value='#{editorial.id}']")
 
-    requester = invite(team, projects, "Solicitante", "requester@example.test")
-    reviewer = invite(team, purchases, "Revisora", "reviewer@example.test")
+    editor
+    |> form("#template-metadata", metadata: %{name: "Preparação de roteiro"})
+    |> render_change()
+
+    preparer_role = create_role(team, "Preparador", org.id)
+    reviewer_role = create_role(team, "Revisor", org.id)
+
+    assert has_element?(
+             editor,
+             "#mapping-role-reviewer option[value='#{reviewer_role.key}']",
+             "Revisor"
+           )
+
+    assert has_element?(editor, "#metadata_name[value='Preparação de roteiro']")
+
+    editor
+    |> form("#template-metadata", metadata: %{name: "Preparação de roteiro"})
+    |> render_submit()
+
+    requester = invite(team, preparation, "Ana Oliveira", "ana@example.test")
+    reviewer = invite(team, editorial, "Bruno Pereira", "bruno@example.test")
+    grant(team, preparation, "ana@example.test", preparer_role)
+    grant(team, editorial, "bruno@example.test", reviewer_role)
 
     editor
     |> form("#template-mappings",
       mapping: %{
-        roles: %{requester: ["staff"], reviewer: ["staff"]},
-        departments: %{responsible: purchases.id},
+        roles: %{requester: [preparer_role.key], reviewer: [reviewer_role.key]},
+        departments: %{responsible: editorial.id},
         assignment: "responsible"
       }
     )
@@ -65,7 +73,14 @@ defmodule InstantflowWeb.TeamDepartmentsLiveTest do
     editor |> element("#confirm-publish-template") |> render_click()
     assert has_element?(editor, "#published-version")
 
+    team |> element("#edit-role-#{reviewer_role.key}") |> render_click()
+    team |> form("#edit-role-form", role: %{name: "Revisão de roteiros"}) |> render_submit()
+    assert has_element?(team, "#organization-role-#{reviewer_role.key}", "Revisão de roteiros")
+    assert has_element?(editor, "#published-reviewers", "Revisão de roteiros")
+
     {:ok, queue, _} = live(requester, ~p"/o/oficina/solicitacoes")
+    {:ok, review_queue, _} = live(reviewer, ~p"/o/oficina/solicitacoes")
+    refute has_element?(review_queue, "#new-request-form option[value='#{draft.workflow_id}']")
 
     result =
       queue
@@ -75,16 +90,44 @@ defmodule InstantflowWeb.TeamDepartmentsLiveTest do
     {:ok, record, _} = follow_redirect(result, requester)
 
     record
-    |> form("#section-form-request", section: %{summary: "Comprar material"})
+    |> form("#section-form-request", section: %{summary: "Revisar roteiro de Pelotas"})
     |> render_submit()
 
     ticket = Repo.one!(Ticket)
-    assert ticket.assigned_department_id == purchases.id
+    assert ticket.assigned_department_id == editorial.id
     refute has_element?(record, "#review-complete")
     {:ok, review, _} = live(reviewer, ~p"/o/oficina/solicitacoes/#{ticket.id}")
     review |> element("#review-complete") |> render_click()
     review |> form("#transition-form") |> render_submit(%{"transition" => "complete"})
     assert Repo.get!(Ticket, ticket.id).stage == "closed"
+  end
+
+  test "a school can recreate its roles and a stale editor cannot undo a permission change" do
+    {org, admin} = provision_admin("escola", "Escola")
+    {:ok, team, _} = live(admin, ~p"/o/escola/equipe")
+    {:ok, peer, _} = live(admin, ~p"/o/escola/equipe")
+
+    teacher = create_role(team, "Professor", org.id)
+    head = create_role(team, "Coordenação", org.id, ["finance_view"])
+    assert teacher.permissions == []
+    assert head.permissions == ["finance_view"]
+
+    team |> element("#edit-role-#{head.key}") |> render_click()
+    peer |> element("#edit-role-#{head.key}") |> render_click()
+
+    team
+    |> form("#edit-role-form", role: %{permissions: ["finance_allocator", "finance_view"]})
+    |> render_submit()
+
+    peer
+    |> form("#edit-role-form", role: %{name: "Supervisão", permissions: ["finance_view"]})
+    |> render_submit()
+
+    assert has_element?(peer, "#edit-role-form")
+    assert has_element?(peer, "#flash-error")
+    current = Repo.get!(Role, head.id)
+    assert current.name == "Coordenação"
+    assert Enum.sort(current.permissions) == ["finance_allocator", "finance_view"]
   end
 
   test "creation uses current admin rights and the current organization, and validates repeated names",
@@ -143,11 +186,51 @@ defmodule InstantflowWeb.TeamDepartmentsLiveTest do
     refute Repo.get_by(Department, name: "Acesso antigo")
   end
 
+  defp provision_admin(slug, name) do
+    previous = OperatorRepo.put_dynamic_repo(Repo)
+
+    provision =
+      try do
+        Instantflow.Organizations.Operator.provision(
+          "test",
+          slug,
+          name,
+          "admin@example.test",
+          "bootstrap"
+        )
+      after
+        OperatorRepo.put_dynamic_repo(previous)
+      end
+
+    assert {:ok, %{token: code, organization: org}} = provision
+    {org, accept_and_login(code, "Administrador", "admin@example.test")}
+  end
+
   defp create_department(team, name, org_id) do
     team |> form("#department-form", department: %{name: name}) |> render_submit()
     department = Repo.get_by!(Department, organization_id: org_id, name: name)
     assert has_element?(team, "#invitation_department_id option[value='#{department.id}']", name)
     department
+  end
+
+  defp create_role(team, name, org_id, permissions \\ []) do
+    team |> form("#role-form", role: %{name: name, permissions: permissions}) |> render_submit()
+    role = Repo.get_by!(Role, organization_id: org_id, name: name)
+    assert has_element?(team, "#organization-role-#{role.key}")
+    role
+  end
+
+  defp grant(team, department, email, role) do
+    user = Repo.get_by!(User, email: email)
+
+    member =
+      Repo.get_by!(Membership, user_id: user.id, organization_id: department.organization_id)
+
+    team
+    |> form("#grant-form-#{member.id}", grant: %{department_id: department.id, role: role.key})
+    |> render_submit()
+
+    assert has_element?(team, "#permissions-#{member.id} .member-grant", role.name)
   end
 
   defp invite(team, department, name, email) do

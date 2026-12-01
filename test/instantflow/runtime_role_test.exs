@@ -872,6 +872,36 @@ defmodule Instantflow.RuntimeRoleTest do
 
     assert is_binary(token)
 
+    refute OperatorRepo.exists?(
+             from r in Instantflow.Access.Role, where: r.organization_id == ^organization.id
+           )
+
+    assert {:error, :idempotency_mismatch} =
+             Instantflow.Organizations.Operator.provision(
+               "test operator",
+               slug,
+               "Escola",
+               "owner@new.example",
+               "bootstrap",
+               "school"
+             )
+
+    assert {:ok, %{organization: school}} =
+             Instantflow.Organizations.Operator.provision(
+               "test operator",
+               slug <> "-school",
+               "Escola",
+               "owner@school.example",
+               "school-kit",
+               "school"
+             )
+
+    assert %{name: "Professor", permissions: []} =
+             OperatorRepo.get_by!(Instantflow.Access.Role,
+               organization_id: school.id,
+               key: "teacher"
+             )
+
     assert {:error, :idempotency_mismatch} =
              Instantflow.Organizations.Operator.provision(
                "test operator",

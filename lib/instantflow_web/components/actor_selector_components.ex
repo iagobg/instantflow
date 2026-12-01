@@ -2,6 +2,11 @@ defmodule InstantflowWeb.ActorSelectorComponents do
   @moduledoc "Builder inputs for choosing declared roles, departments and scoped actors."
   use InstantflowWeb, :html
 
+  def membership_role_label("admin"), do: "Administrador"
+  def membership_role_label("staff"), do: "Colaborador"
+  def membership_role_label("parent"), do: "Responsável"
+  def membership_role_label("external"), do: "Participante externo"
+
   attr :field, Phoenix.HTML.FormField, required: true
   attr :label, :string, required: true
   attr :choices, :map, required: true

@@ -176,7 +176,8 @@ defmodule Instantflow.PythonRehearsal do
         slug,
         "Organização fictícia " <> slug,
         slug <> "@synthetic.invalid",
-        slug
+        slug,
+        "school"
       )
 
     {:ok, user} =
