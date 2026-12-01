@@ -1,0 +1,52 @@
+digraph classes {
+  graph [rankdir=TB, splines=line, nodesep=0.75, ranksep=0.39, pad=0.08, bgcolor="transparent",
+         outputorder=edgesfirst, fontname="TeX Gyre Heros"];
+  node [shape=plain, fontname="TeX Gyre Heros", fontsize=12, fontcolor="#202020"];
+  edge [fontname="TeX Gyre Heros", fontsize=10, fontcolor="#303030", color="#515151",
+        style=dashed, arrowhead=vee, arrowsize=0.70, penwidth=1.0];
+
+  // Classifier names omit the common application namespace.
+  view [group="left", label=<
+    <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#404040">
+      <TR><TD WIDTH="136"><FONT POINT-SIZE="10">«LiveView»</FONT><BR/><B>RequestLive</B></TD></TR>
+      <TR><TD BORDER="1" SIDES="T" ALIGN="LEFT">+ handle_event/3</TD></TR>
+    </TABLE>>];
+  editor [group="right", label=<
+    <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#404040">
+      <TR><TD WIDTH="136"><FONT POINT-SIZE="10">«módulo»</FONT><BR/><B>Collaboration.Editor</B></TD></TR>
+      <TR><TD BORDER="1" SIDES="T" ALIGN="LEFT">+ draft/2<BR ALIGN="LEFT"/>+ reconcile/2<BR ALIGN="LEFT"/>+ reapply/3<BR ALIGN="LEFT"/></TD></TR>
+    </TABLE>>];
+  runtime [group="left", label=<
+    <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#404040">
+      <TR><TD WIDTH="136"><FONT POINT-SIZE="10">«módulo»</FONT><BR/><B>WorkflowRuntime</B></TD></TR>
+      <TR><TD BORDER="1" SIDES="T" ALIGN="LEFT">+ command/2</TD></TR>
+    </TABLE>>];
+  policy [group="right", label=<
+    <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#404040">
+      <TR><TD WIDTH="136"><FONT POINT-SIZE="10">«módulo»</FONT><BR/><B>WorkflowRuntime.Policy</B></TD></TR>
+      <TR><TD BORDER="1" SIDES="T" ALIGN="LEFT">+ section?/5<BR ALIGN="LEFT"/>+ transition?/4<BR ALIGN="LEFT"/></TD></TR>
+    </TABLE>>];
+  ticket [group="left", label=<
+    <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#404040">
+      <TR><TD WIDTH="136"><FONT POINT-SIZE="10">«struct Ecto»</FONT><BR/><B>Ticket</B></TD></TR>
+      <TR><TD BORDER="1" SIDES="T" ALIGN="LEFT">stage: string<BR ALIGN="LEFT"/>stage_revision: integer<BR ALIGN="LEFT"/>revision: integer<BR ALIGN="LEFT"/></TD></TR>
+    </TABLE>>];
+  section [group="right", label=<
+    <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#404040">
+      <TR><TD WIDTH="136"><FONT POINT-SIZE="10">«struct Ecto»</FONT><BR/><B>Section</B></TD></TR>
+      <TR><TD BORDER="1" SIDES="T" ALIGN="LEFT">key: string<BR ALIGN="LEFT"/>values: map<BR ALIGN="LEFT"/>revision: integer<BR ALIGN="LEFT"/></TD></TR>
+    </TABLE>>];
+
+  { rank=same; view; editor; }
+  { rank=same; runtime; policy; }
+  { rank=same; ticket; section; }
+  editor -> policy -> section [style=invis, weight=20];
+
+  view -> editor [label="gerencia o rascunho"];
+  view -> runtime [label="envia comando", weight=12];
+  runtime -> policy [label="verifica permissão"];
+  runtime -> ticket [weight=12];
+  runtime -> section;
+  ticket -> section [label="sections", style=solid, arrowhead=none,
+                         taillabel="1", headlabel="0..*", labeldistance=1.55, labelangle=28];
+}

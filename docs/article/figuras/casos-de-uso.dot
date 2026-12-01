@@ -1,0 +1,82 @@
+digraph casos_de_uso {
+  graph [rankdir=LR, newrank=true, bgcolor="white", pad=0.04,
+         ranksep=0.17, nodesep=0.13, splines=line, outputorder=edgesfirst,
+         fontname="TeX Gyre Heros", fontsize=12];
+  node [fontname="TeX Gyre Heros", fontsize=11, fontcolor="#161616",
+        color="#404040", penwidth=1, style=filled, fillcolor="white"];
+  edge [dir=none, color="#4a4a4a", penwidth=1];
+
+  // The person port anchors each association at the actor's outstretched hand.
+  {
+    rank=same;
+    node [shape=plain, style=""];
+    administracao [label=<
+      <TABLE BORDER="0" CELLBORDER="0" CELLPADDING="0" CELLSPACING="0">
+        <TR><TD WIDTH="33"></TD><TD PORT="person" WIDTH="22" HEIGHT="34" FIXEDSIZE="TRUE"><IMG SRC="ator-uml.svg" SCALE="TRUE"/></TD><TD WIDTH="33"></TD></TR>
+        <TR><TD COLSPAN="3" CELLPADDING="2"><B>Administração</B></TD></TR>
+      </TABLE>>];
+    docencia [label=<
+      <TABLE BORDER="0" CELLBORDER="0" CELLPADDING="0" CELLSPACING="0">
+        <TR><TD WIDTH="33"></TD><TD PORT="person" WIDTH="22" HEIGHT="34" FIXEDSIZE="TRUE"><IMG SRC="ator-uml.svg" SCALE="TRUE"/></TD><TD WIDTH="33"></TD></TR>
+        <TR><TD COLSPAN="3" CELLPADDING="2"><B>Docência</B></TD></TR>
+      </TABLE>>];
+    coordenacao [label=<
+      <TABLE BORDER="0" CELLBORDER="0" CELLPADDING="0" CELLSPACING="0">
+        <TR><TD WIDTH="33"></TD><TD PORT="person" WIDTH="22" HEIGHT="34" FIXEDSIZE="TRUE"><IMG SRC="ator-uml.svg" SCALE="TRUE"/></TD><TD WIDTH="33"></TD></TR>
+        <TR><TD COLSPAN="3" CELLPADDING="2"><B>Coordenação<BR/>pedagógica</B></TD></TR>
+      </TABLE>>];
+    familia [label=<
+      <TABLE BORDER="0" CELLBORDER="0" CELLPADDING="0" CELLSPACING="0">
+        <TR><TD WIDTH="33"></TD><TD PORT="person" WIDTH="22" HEIGHT="34" FIXEDSIZE="TRUE"><IMG SRC="ator-uml.svg" SCALE="TRUE"/></TD><TD WIDTH="33"></TD></TR>
+        <TR><TD COLSPAN="3" CELLPADDING="2"><B>Responsável<BR/>familiar</B></TD></TR>
+      </TABLE>>];
+    administracao -> docencia -> coordenacao -> familia [style=invis];
+  }
+
+  subgraph cluster_plano {
+    label=<<B>Plano da turma</B>>;
+    labelloc=t; labeljust=c; margin=8; color="#666666"; penwidth=1;
+    node [shape=ellipse, margin="0.07,0.025", height=0.37, width=3.12, fixedsize=true];
+    {
+      rank=same;
+      publicar_visita [label="Publicar o modelo da visita"];
+      configurar [label="Configurar os papéis de acesso"];
+      enviar [label="Enviar ou reenviar o plano"];
+      historico [label="Consultar o histórico do plano"];
+      decidir [label="Aprovar ou rejeitar o plano"];
+      devolver [label="Pedir correção do plano"];
+      publicar_visita -> configurar -> enviar -> historico -> decidir -> devolver [style=invis];
+    }
+  }
+
+  subgraph cluster_individual {
+    label=<<B>Autorização por estudante</B>>;
+    labelloc=t; labeljust=c; margin=8; color="#666666"; penwidth=1;
+    node [shape=ellipse, margin="0.07,0.025", height=0.37, width=3.12, fixedsize=true];
+    {
+      rank=same;
+      publicar [label="Publicar o modelo individual"];
+      vincular [label="Verificar o vínculo familiar"];
+      abrir [label="Abrir a autorização individual"];
+      acompanhar [label="Acompanhar as respostas"];
+      responder [label="Autorizar ou recusar a participação"];
+      consultar [label="Consultar os detalhes da visita"];
+      publicar -> vincular -> abrir -> acompanhar -> responder -> consultar [style=invis];
+    }
+  }
+
+  publicar_visita:e -> administracao:person:w;
+  configurar:e -> administracao:person:w;
+  enviar:e -> docencia:person:w;
+  historico:e -> docencia:person:w;
+  historico:e -> coordenacao:person:w;
+  decidir:e -> coordenacao:person:w;
+  devolver:e -> coordenacao:person:w;
+
+  administracao:person:e -> publicar:w;
+  coordenacao:person:e -> vincular:w;
+  coordenacao:person:e -> abrir:w;
+  coordenacao:person:e -> acompanhar:w;
+  familia:person:e -> responder:w;
+  familia:person:e -> consultar:w;
+}

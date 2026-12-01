@@ -99,8 +99,8 @@ def render_html(source, font_dir):
     guide = source.parent == PRESENTATION
     if guide:
         label, lang = "Roteiro de avaliação", "pt-BR"
-        pages = group_sections(source, ["Conduza a decisão"])
-        pages[0] += '<div class="flow">Em análise → Aguardando correção → Em análise → Aprovada</div>'
+        pages = group_sections(source, ["Revise o plano da turma", "Decida como familiar"])
+        pages[0] += '<div class="flow">A escola aprova a visita da turma. A família decide a participação do estudante.</div>'
     else:
         label, lang = "Performance evidence", "en"
         pages = group_sections(source, [
@@ -136,9 +136,12 @@ def render_html(source, font_dir):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--font-dir", type=Path, help="Directory with Inter-variable.ttf and JetBrainsMono-variable.ttf")
+    parser.add_argument("--guide-only", action="store_true", help="Render just the school assessor guide")
     args = parser.parse_args()
     sources = [(EVIDENCE / "README.md", EVIDENCE / "report.pdf"),
                (PRESENTATION / "roteiro-visita-pedagogica.md", PRESENTATION / "roteiro-visita-pedagogica.pdf")]
+    if args.guide_only:
+        sources = [pair for pair in sources if pair[0].parent == PRESENTATION]
     with TemporaryDirectory() as temp:
         jobs = []
         for source, target in sources:

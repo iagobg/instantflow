@@ -1,0 +1,78 @@
+{
+  "format_version": "1.0",
+  "template_key": "autorizacao_individual_visita",
+  "template_version": "0.1.0",
+  "locale": "pt-BR",
+  "name": "Participação individual em visita pedagógica",
+  "description": "Após a aprovação do plano da turma, a coordenação abre uma autorização por estudante. O responsável vinculado consulta os detalhes da saída e registra sua decisão.",
+  "capabilities": ["core", "participants"],
+  "role_requirements": [
+    {"key": "coordenacao", "label": "Coordenação pedagógica"},
+    {"key": "responsavel", "label": "Responsável familiar"}
+  ],
+  "bindings": [{"key": "equipe", "type": "department", "label": "Equipe pedagógica"}],
+  "assignment": {"department_binding": "equipe"},
+  "creation": {"roles": ["coordenacao"]},
+  "participants": [{
+    "key": "familia", "label": "Responsável pelo estudante", "kind": "external",
+    "candidate_roles": ["responsavel"],
+    "managers": [{"role": "coordenacao", "scope": "workflow_department", "department_binding": "equipe"}]
+  }],
+  "sections": [
+    {
+      "key": "convite", "label": "Detalhes da visita", "classification": "restricted",
+      "access": [
+        {"role": "coordenacao", "scope": "workflow_department", "department_binding": "equipe", "read": true, "edit_stages": ["preparo"]},
+        {"role": "responsavel", "scope": "participant", "relationship": "familia", "read": true, "edit_stages": []}
+      ],
+      "fields": [
+        {"key": "estudante", "label": "Estudante", "type": "short_text"},
+        {"key": "destino", "label": "Destino", "type": "short_text"},
+        {"key": "data", "label": "Data da visita", "type": "date"},
+        {"key": "orientacoes", "label": "Horários e orientações da escola", "type": "long_text"}
+      ]
+    },
+    {
+      "key": "controle", "label": "Acompanhamento da coordenação", "classification": "internal",
+      "access": [{"role": "coordenacao", "scope": "workflow_department", "department_binding": "equipe", "read": true, "edit_stages": ["preparo"]}],
+      "fields": [{"key": "registro", "label": "Número da solicitação de visita aprovada", "type": "integer"}]
+    }
+  ],
+  "stages": [
+    {"key": "preparo", "label": "Em preparação", "initial": true, "terminal": false},
+    {"key": "resposta", "label": "Aguardando resposta da família", "initial": false, "terminal": false},
+    {"key": "autorizada", "label": "Participação autorizada", "initial": false, "terminal": true},
+    {"key": "recusada", "label": "Participação não autorizada", "initial": false, "terminal": true}
+  ],
+  "transitions": [
+    {
+      "key": "abrir", "label": "Solicitar autorização à família", "from": "preparo", "to": "resposta", "kind": "forward",
+      "actors": [{"role": "coordenacao", "scope": "workflow_department", "department_binding": "equipe"}],
+      "required_fields": ["controle.registro", "convite.estudante", "convite.destino", "convite.data", "convite.orientacoes"],
+      "require_reason": false, "actions": []
+    },
+    {
+      "key": "autorizar", "label": "Autorizar participação", "from": "resposta", "to": "autorizada", "kind": "forward",
+      "actors": [{"role": "responsavel", "scope": "participant", "relationship": "familia"}],
+      "required_fields": [], "require_reason": false, "actions": []
+    },
+    {
+      "key": "recusar", "label": "Não autorizar participação", "from": "resposta", "to": "recusada", "kind": "forward",
+      "actors": [{"role": "responsavel", "scope": "participant", "relationship": "familia"}],
+      "required_fields": [], "require_reason": false, "actions": []
+    }
+  ],
+  "views": [{"key": "autorizacoes", "label": "Autorizações por estudante", "type": "table", "columns": ["convite.estudante", "convite.destino", "stage"]}],
+  "interface": {
+    "access": {"view": ["coordenacao"]},
+    "pages": [
+      {"key": "equipe", "label": "Autorizações da turma", "blocks": ["records"]},
+      {"key": "familia", "label": "Visitas do estudante", "blocks": ["records"], "participant": {
+        "visibility_roles": ["responsavel"], "audience": [{"role": "responsavel", "scope": "participant", "relationship": "familia"}],
+        "status": true, "history": false,
+        "fields": ["convite.estudante", "convite.destino", "convite.data", "convite.orientacoes"], "documents": [],
+        "actions": ["autorizar", "recusar"]
+      }}
+    ]
+  }
+}

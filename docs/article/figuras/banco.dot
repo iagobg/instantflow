@@ -1,0 +1,49 @@
+digraph banco {
+  graph [rankdir=TB, bgcolor="white", pad=0.04, ranksep=0.37,
+         nodesep=0.40, splines=polyline, outputorder=edgesfirst,
+         fontname="TeX Gyre Heros", fontsize=10, fontcolor="#303030"];
+  node [shape=plain, fontname="TeX Gyre Heros", fontsize=12, fontcolor="#161616"];
+  edge [color="#444444", penwidth=1.05, arrowsize=0.76,
+        dir=both, arrowtail=teetee, arrowhead=crowodot];
+
+  workflows [label=<
+    <TABLE BORDER="1" COLOR="#444444" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5">
+      <TR><TD BGCOLOR="#eeeeee"><B>workflows</B></TD></TR>
+      <TR><TD ALIGN="LEFT">id (CP)<BR ALIGN="LEFT"/>key<BR ALIGN="LEFT"/>name<BR ALIGN="LEFT"/></TD></TR>
+    </TABLE>
+  >];
+  workflow_versions [label=<
+    <TABLE BORDER="1" COLOR="#444444" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5">
+      <TR><TD BGCOLOR="#eeeeee"><B>workflow_versions</B></TD></TR>
+      <TR><TD ALIGN="LEFT">id (CP)<BR ALIGN="LEFT"/>workflow_id (CE)<BR ALIGN="LEFT"/>number<BR ALIGN="LEFT"/>definition, bindings<BR ALIGN="LEFT"/></TD></TR>
+    </TABLE>
+  >];
+  tickets [label=<
+    <TABLE BORDER="1" COLOR="#444444" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5">
+      <TR><TD BGCOLOR="#eeeeee"><B>tickets</B></TD></TR>
+      <TR><TD ALIGN="LEFT">id (CP)<BR ALIGN="LEFT"/>workflow_id (CE)<BR ALIGN="LEFT"/>workflow_version_id (CE)<BR ALIGN="LEFT"/>stage, stage_revision<BR ALIGN="LEFT"/>revision<BR ALIGN="LEFT"/></TD></TR>
+    </TABLE>
+  >];
+  ticket_sections [label=<
+    <TABLE BORDER="1" COLOR="#444444" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5">
+      <TR><TD BGCOLOR="#eeeeee"><B>ticket_sections</B></TD></TR>
+      <TR><TD ALIGN="LEFT">id (CP)<BR ALIGN="LEFT"/>ticket_id (CE)<BR ALIGN="LEFT"/>key, values<BR ALIGN="LEFT"/>revision<BR ALIGN="LEFT"/></TD></TR>
+    </TABLE>
+  >];
+  transition_events [label=<
+    <TABLE BORDER="1" COLOR="#444444" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5">
+      <TR><TD BGCOLOR="#eeeeee"><B>transition_events</B></TD></TR>
+      <TR><TD ALIGN="LEFT">id (CP)<BR ALIGN="LEFT"/>ticket_id (CE)<BR ALIGN="LEFT"/>operation<BR ALIGN="LEFT"/>revision<BR ALIGN="LEFT"/></TD></TR>
+    </TABLE>
+  >];
+
+  { rank=same; workflows; workflow_versions; }
+  { rank=same; ticket_sections; tickets; transition_events; }
+  workflows -> workflow_versions;
+  workflows:s -> tickets:nw;
+  workflow_versions:s -> tickets:ne;
+  ticket_sections -> tickets [arrowtail=crowodot, arrowhead=teetee];
+  tickets -> transition_events;
+
+  graph [label=<CP = chave primária   ·   CE = chave estrangeira<BR/>Traço duplo = um   ·   Círculo e ramificação = zero ou muitos>];
+}

@@ -1,0 +1,209 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="608pt" height="319pt" viewBox="0.00 0.00 607.76 318.76">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(2.88 315.88)">
+<title>casos_de_uso</title>
+<polygon fill="white" stroke="transparent" points="-2.88,2.88 -2.88,-315.88 604.88,-315.88 604.88,2.88 -2.88,2.88" />
+<g id="clust2" class="cluster">
+<title>cluster_plano</title>
+<polygon fill="white" stroke="#666666" points="8,-60 8,-305 249,-305 249,-60 8,-60" />
+<text text-anchor="start" x="85" y="-292.4" font-family="TeX Gyre Heros" font-weight="bold" font-size="12.00">Plano da turma</text>
+</g>
+<g id="clust4" class="cluster">
+<title>cluster_individual</title>
+<polygon fill="white" stroke="#666666" points="353,-8 353,-253 594,-253 594,-8 353,-8" />
+<text text-anchor="start" x="398" y="-240.4" font-family="TeX Gyre Heros" font-weight="bold" font-size="12.00">Autorização por estudante</text>
+</g>
+
+
+<g id="edge21" class="edge">
+<title>administracao:e-&gt;publicar:w</title>
+<path fill="none" stroke="#4a4a4a" d="M313,-236C313,-236 359.5,-210 359.5,-210" />
+</g>
+
+
+
+<g id="edge22" class="edge">
+<title>coordenacao:e-&gt;vincular:w</title>
+<path fill="none" stroke="#4a4a4a" d="M313,-118C313,-118 359.5,-138 359.5,-138" />
+</g>
+
+<g id="edge23" class="edge">
+<title>coordenacao:e-&gt;abrir:w</title>
+<path fill="none" stroke="#4a4a4a" d="M313,-118C313,-118 359.5,-174 359.5,-174" />
+</g>
+
+<g id="edge24" class="edge">
+<title>coordenacao:e-&gt;acompanhar:w</title>
+<path fill="none" stroke="#4a4a4a" d="M313,-118C313,-118 359.5,-102 359.5,-102" />
+</g>
+
+<g id="edge25" class="edge">
+<title>familia:e-&gt;responder:w</title>
+<path fill="none" stroke="#4a4a4a" d="M313,-49C313,-49 359.5,-30 359.5,-30" />
+</g>
+
+<g id="edge26" class="edge">
+<title>familia:e-&gt;consultar:w</title>
+<path fill="none" stroke="#4a4a4a" d="M313,-49C313,-49 359.5,-66 359.5,-66" />
+</g>
+
+<g id="edge14" class="edge">
+<title>publicar_visita:e-&gt;administracao:w</title>
+<path fill="none" stroke="#4a4a4a" d="M242.5,-226C242.5,-226 289,-236 289,-236" />
+</g>
+
+
+<g id="edge15" class="edge">
+<title>configurar:e-&gt;administracao:w</title>
+<path fill="none" stroke="#4a4a4a" d="M242.5,-262C242.5,-262 289,-236 289,-236" />
+</g>
+
+
+<g id="edge16" class="edge">
+<title>enviar:e-&gt;docencia:w</title>
+<path fill="none" stroke="#4a4a4a" d="M242.5,-190C242.5,-190 289,-177 289,-177" />
+</g>
+
+
+<g id="edge17" class="edge">
+<title>historico:e-&gt;docencia:w</title>
+<path fill="none" stroke="#4a4a4a" d="M242.5,-154C242.5,-154 289,-177 289,-177" />
+</g>
+
+<g id="edge18" class="edge">
+<title>historico:e-&gt;coordenacao:w</title>
+<path fill="none" stroke="#4a4a4a" d="M242.5,-154C242.5,-154 289,-118 289,-118" />
+</g>
+
+
+<g id="edge19" class="edge">
+<title>decidir:e-&gt;coordenacao:w</title>
+<path fill="none" stroke="#4a4a4a" d="M242.5,-82C242.5,-82 289,-118 289,-118" />
+</g>
+
+
+<g id="edge20" class="edge">
+<title>devolver:e-&gt;coordenacao:w</title>
+<path fill="none" stroke="#4a4a4a" d="M242.5,-118C242.5,-118 289,-118 289,-118" />
+</g>
+
+
+
+
+
+
+<g id="node1" class="node">
+<title>administracao</title>
+<svg width="22px" height="34px" viewBox="0 0 22 34" x="290" y="-253">
+  <g fill="none" stroke="#222222" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="11" cy="5.3" r="4" />
+    <path d="M11 9.3V22 M1 17H21 M11 22L3.5 32 M11 22L18.5 32" />
+  </g>
+</svg><text text-anchor="start" x="263" y="-209.2" font-family="TeX Gyre Heros" font-weight="bold" font-size="11.00" fill="#161616">Administração</text>
+</g>
+
+<g id="node2" class="node">
+<title>docencia</title>
+<svg width="22px" height="34px" viewBox="0 0 22 34" x="290" y="-194">
+  <g fill="none" stroke="#222222" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="11" cy="5.3" r="4" />
+    <path d="M11 9.3V22 M1 17H21 M11 22L3.5 32 M11 22L18.5 32" />
+  </g>
+</svg><text text-anchor="start" x="276.5" y="-150.2" font-family="TeX Gyre Heros" font-weight="bold" font-size="11.00" fill="#161616">Docência</text>
+</g>
+
+<g id="node3" class="node">
+<title>coordenacao</title>
+<svg width="22px" height="34px" viewBox="0 0 22 34" x="290" y="-135">
+  <g fill="none" stroke="#222222" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="11" cy="5.3" r="4" />
+    <path d="M11 9.3V22 M1 17H21 M11 22L3.5 32 M11 22L18.5 32" />
+  </g>
+</svg><text text-anchor="start" x="265.5" y="-91.2" font-family="TeX Gyre Heros" font-weight="bold" font-size="11.00" fill="#161616">Coordenação</text>
+<text text-anchor="start" x="270.5" y="-80.2" font-family="TeX Gyre Heros" font-weight="bold" font-size="11.00" fill="#161616">pedagógica</text>
+</g>
+
+<g id="node4" class="node">
+<title>familia</title>
+<svg width="22px" height="34px" viewBox="0 0 22 34" x="290" y="-66">
+  <g fill="none" stroke="#222222" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="11" cy="5.3" r="4" />
+    <path d="M11 9.3V22 M1 17H21 M11 22L3.5 32 M11 22L18.5 32" />
+  </g>
+</svg><text text-anchor="start" x="267" y="-22.2" font-family="TeX Gyre Heros" font-weight="bold" font-size="11.00" fill="#161616">Responsável</text>
+<text text-anchor="start" x="281" y="-11.2" font-family="TeX Gyre Heros" font-weight="bold" font-size="11.00" fill="#161616">familiar</text>
+</g>
+
+<g id="node5" class="node">
+<title>publicar_visita</title>
+<ellipse fill="white" stroke="#404040" cx="128.5" cy="-226" rx="112.5" ry="13.5" />
+<text text-anchor="middle" x="128.5" y="-223.2" font-family="TeX Gyre Heros" font-size="11.00" fill="#161616">Publicar o modelo da visita</text>
+</g>
+
+<g id="node6" class="node">
+<title>configurar</title>
+<ellipse fill="white" stroke="#404040" cx="128.5" cy="-262" rx="112.5" ry="13.5" />
+<text text-anchor="middle" x="128.5" y="-259.2" font-family="TeX Gyre Heros" font-size="11.00" fill="#161616">Configurar os papéis de acesso</text>
+</g>
+
+<g id="node7" class="node">
+<title>enviar</title>
+<ellipse fill="white" stroke="#404040" cx="128.5" cy="-190" rx="112.5" ry="13.5" />
+<text text-anchor="middle" x="128.5" y="-187.2" font-family="TeX Gyre Heros" font-size="11.00" fill="#161616">Enviar ou reenviar o plano</text>
+</g>
+
+<g id="node8" class="node">
+<title>historico</title>
+<ellipse fill="white" stroke="#404040" cx="128.5" cy="-154" rx="112.5" ry="13.5" />
+<text text-anchor="middle" x="128.5" y="-151.2" font-family="TeX Gyre Heros" font-size="11.00" fill="#161616">Consultar o histórico do plano</text>
+</g>
+
+<g id="node9" class="node">
+<title>decidir</title>
+<ellipse fill="white" stroke="#404040" cx="128.5" cy="-82" rx="112.5" ry="13.5" />
+<text text-anchor="middle" x="128.5" y="-79.2" font-family="TeX Gyre Heros" font-size="11.00" fill="#161616">Aprovar ou rejeitar o plano</text>
+</g>
+
+<g id="node10" class="node">
+<title>devolver</title>
+<ellipse fill="white" stroke="#404040" cx="128.5" cy="-118" rx="112.5" ry="13.5" />
+<text text-anchor="middle" x="128.5" y="-115.2" font-family="TeX Gyre Heros" font-size="11.00" fill="#161616">Pedir correção do plano</text>
+</g>
+
+<g id="node11" class="node">
+<title>publicar</title>
+<ellipse fill="white" stroke="#404040" cx="473.5" cy="-210" rx="112.5" ry="13.5" />
+<text text-anchor="middle" x="473.5" y="-207.2" font-family="TeX Gyre Heros" font-size="11.00" fill="#161616">Publicar o modelo individual</text>
+</g>
+
+<g id="node12" class="node">
+<title>vincular</title>
+<ellipse fill="white" stroke="#404040" cx="473.5" cy="-138" rx="112.5" ry="13.5" />
+<text text-anchor="middle" x="473.5" y="-135.2" font-family="TeX Gyre Heros" font-size="11.00" fill="#161616">Verificar o vínculo familiar</text>
+</g>
+
+<g id="node13" class="node">
+<title>abrir</title>
+<ellipse fill="white" stroke="#404040" cx="473.5" cy="-174" rx="112.5" ry="13.5" />
+<text text-anchor="middle" x="473.5" y="-171.2" font-family="TeX Gyre Heros" font-size="11.00" fill="#161616">Abrir a autorização individual</text>
+</g>
+
+<g id="node14" class="node">
+<title>acompanhar</title>
+<ellipse fill="white" stroke="#404040" cx="473.5" cy="-102" rx="112.5" ry="13.5" />
+<text text-anchor="middle" x="473.5" y="-99.2" font-family="TeX Gyre Heros" font-size="11.00" fill="#161616">Acompanhar as respostas</text>
+</g>
+
+<g id="node15" class="node">
+<title>responder</title>
+<ellipse fill="white" stroke="#404040" cx="473.5" cy="-30" rx="112.5" ry="13.5" />
+<text text-anchor="middle" x="473.5" y="-27.2" font-family="TeX Gyre Heros" font-size="11.00" fill="#161616">Autorizar ou recusar a participação</text>
+</g>
+
+<g id="node16" class="node">
+<title>consultar</title>
+<ellipse fill="white" stroke="#404040" cx="473.5" cy="-66" rx="112.5" ry="13.5" />
+<text text-anchor="middle" x="473.5" y="-63.2" font-family="TeX Gyre Heros" font-size="11.00" fill="#161616">Consultar os detalhes da visita</text>
+</g>
+</g>
+</svg>

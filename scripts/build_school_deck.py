@@ -1,4 +1,4 @@
-"""Build the 16:9 review deck from its published figures and the real school history capture.
+"""Build the 16:9 review deck from its published figures and the two school app captures.
 
 Requires python-pptx, pypdf, lxml, Pillow, Inter, Inter Display, an SVG renderer
 (rsvg-convert or gdk-pixbuf-thumbnailer) and LibreOffice Impress. Run from any
@@ -29,6 +29,7 @@ TOKENS = (ROOT / "assets/css/tokens.css").read_text()
 GUIDE = "https://github.com/iagobg/instantflow/blob/main/docs/presentation/roteiro-visita-pedagogica.md"
 REPORT = "https://github.com/iagobg/instantflow/tree/main/docs/evidence/role-release"
 SITE = "https://instantflow.iagobussoletti.com.br/entrar"
+FAMILY_PORTAL = "https://instantflow.iagobussoletti.com.br/o/escola-gravacao/processos/4/participacao/familia/registros/9"
 WIDTH, HEIGHT = 1008, 567
 
 
@@ -138,12 +139,12 @@ def build(temp, dest):
     def title(slide, text):
         label(slide, text, 49, 22, 29, bold=True, face="Inter Display")
 
-    s = page("Abra com a visita ao museu. A pergunta que guia o trabalho é como distribuir decisões e manter a versão que cada pessoa realmente revisou.", logo=False)
+    s = page("Abra com a visita ao museu. Ana propõe a saída e Beatriz avalia o plano. Quando uma visita já foi aprovada, a família recebe uma pergunta diferente: seu estudante vai participar?", logo=False)
     image(s, logos["light"], 43, 37, 257)
     label(s, "Uma visita pedagógica", 48, 163, 59, bold=True, face="Inter Display")
     label(s, "em revisão", 48, 231, 59, VIOLET, bold=True, face="Inter Display")
-    label(s, "Processos configuráveis para equipes que editam,", 52, 345, 24)
-    label(s, "revisam e decidem sobre o mesmo registro.", 52, 378, 24)
+    label(s, "Como a escola aprova uma saída e cada família", 52, 345, 24)
+    label(s, "decide sobre a participação do estudante?", 52, 378, 24)
     box(s, 52, 486, 38, 3, VIOLET)
     label(s, "Iago Bussoletti Gomes    ·    Análise e Desenvolvimento de Sistemas    ·    UniSenac Pelotas",
           52, 508, 15, MUTED)
@@ -157,7 +158,7 @@ def build(temp, dest):
     label(s, "Beatriz Ferreira  ·  Coordenação pedagógica", 72, 321, 17, MUTED, bold=True)
     label(s, "Que material a turma vai produzir para mostrar o que aprendeu?", 72, 356, 23)
     box(s, 52, 455, 39, 3, VIOLET)
-    label(s, "A autorização depende da resposta de Ana e da revisão de Beatriz.", 51, 476, 21, bold=True)
+    label(s, "A coordenação decide se o plano pedagógico da turma está pronto.", 51, 476, 21, bold=True)
 
     shortcut = label(s, "Ir à demonstração", 51, 526, 15, VIOLET, bold=True, width=190)
 
@@ -183,13 +184,24 @@ def build(temp, dest):
     label(s, "Recorte do histórico  ·  escola fictícia, registro 8", 461, 531, 13, MUTED)
     label(s, "Abrir roteiro de demonstração", 51, 505, 17, VIOLET, bold=True, link=GUIDE, width=337)
 
+    s = page("A visita do 8º A ao Jardim Botânico já foi aprovada. No cenário inicial, Beatriz encontra Rafael Martins aguardando uma resposta e Helena Duarte com participação não autorizada. Em uma sessão separada, entre como Luciana Martins com o login da família no cartão do grupo. O link deste slide é o de Rafael na escola da gravação. Os cartões da banca apontam para as escolas dos orientadores. Mostre os detalhes da visita de Rafael e escolha uma das duas ações. Volte à coordenação e confira a resposta registrada. Para repetir, a coordenação pode abrir outra autorização, informar o número da visita aprovada e verificar o vínculo com o familiar. " + GUIDE)
+    title(s, "Quem autoriza a participação de Rafael?")
+    label(s, "O 8º A já tem uma visita aprovada ao Jardim Botânico. Beatriz abre uma autorização", 51, 73, 20)
+    label(s, "para Rafael e verifica o vínculo de Luciana Martins como responsável.", 51, 101, 20)
+    portal = image(s, DEST / "visita-portal-familiar.png", 81, 150, 846)
+    portal._element.nvPicPr.cNvPr.set(
+        "descr", "Registro 9 de Rafael Martins no portal de Luciana. A visita ao Jardim Botânico aguarda a resposta da família. O portal oferece as ações Autorizar participação e Não autorizar participação."
+    )
+    label(s, "Abrir o portal da família na escola da gravação", 51, 521, 16, VIOLET, bold=True, link=FAMILY_PORTAL, width=403)
+    label(s, "Portal de Luciana Martins  ·  captura do registro 9", 550, 523, 15, MUTED)
+
     s = page("Duas abas começam na mesma revisão de uma seção. Quando a primeira grava, a segunda preserva o próprio rascunho. Mostre como comparar e reaplicar. Nos ensaios repetidos de disputa pela mesma seção, os 15 rascunhos em conflito foram preservados. " + REPORT, logo=False)
     figure(s, "concorrencia", temp)
 
     s = page("Medições de 30 de novembro de 2026, aplicação 283deb3. No teste de comandos, houve três repetições em dados sintéticos com dez organizações e dez mil registros por repetição, cinquenta atores e doze mil comandos no total. No Chromium, 108 salvamentos passaram pela releitura da revisão e do valor. Os participantes com duas sessões trabalharam em registros diferentes. Os tempos descrevem a estação local. Capacidade máxima e latência de usuários pela internet exigem outras medições. " + REPORT, logo=False)
     figure(s, "desempenho", temp)
 
-    s = page("Diferencie as evidências técnicas já disponíveis da avaliação com pessoas. A escola é fictícia. O piloto de preparação de roteiros com a equipe editorial prevê quatro colegas. As respostas ainda precisam ser coletadas e as autorizações de uso respeitadas. " + GUIDE + "\n" + REPORT, dark=True)
+    s = page("A escola é fictícia. No piloto de preparação de roteiros, quatro integrantes da Sello responderam ao questionário e autorizaram a síntese anônima. As contagens representam os próprios relatos sobre a tarefa editorial e a clareza do próximo responsável. " + GUIDE + "\n" + REPORT, dark=True)
     label(s, "O que foi verificado", 49, 32, 37, PAPER, bold=True, face="Inter Display")
     label(s, "Ensaios locais de 30/11/2026", 52, 87, 16, SOFT)
     label(s, "12.000", 49, 122, 49, SOFT, bold=True)
@@ -199,9 +211,9 @@ def build(temp, dest):
         label(s, a, x, 201, 17, PAPER, bold=True)
         label(s, b, x, 227, 16, PAPER)
     box(s, 52, 302, 902, 1, color("gray-700"))
-    label(s, "Próxima avaliação  ·  piloto com a equipe editorial", 50, 337, 25, PAPER, bold=True)
-    label(s, "Quatro colegas vão avaliar se concluíram sua tarefa no roteiro", 51, 391, 19, PAPER)
-    label(s, "e se ficou claro quem deveria agir em seguida.", 51, 418, 19, PAPER)
+    label(s, "Piloto com a equipe editorial da Sello", 50, 337, 25, PAPER, bold=True)
+    label(s, "Dos quatro participantes, três relataram concluir a tarefa sem ajuda e um com ajuda.", 51, 391, 19, PAPER)
+    label(s, "Os quatro disseram que ficou claro quem faria o próximo passo.", 51, 424, 19, PAPER)
     label(s, "Experimentar a escola", 51, 504, 17, SOFT, bold=True, link=SITE, width=248)
     label(s, "Roteiro para a banca", 350, 504, 17, SOFT, bold=True, link=GUIDE, width=249)
     label(s, "Consultar dados e método", 641, 504, 17, SOFT, bold=True, link=REPORT, width=300)

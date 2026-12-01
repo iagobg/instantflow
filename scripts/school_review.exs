@@ -1,23 +1,41 @@
 defmodule Instantflow.Demo.SchoolReview do
   @moduledoc "Operator entry point for the three isolated school demonstration organizations."
   import Ecto.Query
-  alias Instantflow.{Identity, OperatorRepo, Organizations, Repo, WorkflowCatalog}
+
+  alias Instantflow.{
+    Identity,
+    OperatorRepo,
+    Organizations,
+    Participants,
+    Repo,
+    WorkflowCatalog,
+    WorkflowRuntime
+  }
+
   alias Instantflow.Access, as: Roles
   alias Instantflow.Demo.Scenario
   alias Instantflow.Identity.{Membership, Organization, User}
   alias Instantflow.Organizations.Operator
   alias Instantflow.WorkflowCatalog.{Version, Workflow}
+  alias Instantflow.WorkflowRuntime.{ParticipantPages, Receipt}
 
   @lanes ~w(gravacao banca1 banca2)
   @names %{"gravacao" => "Gravação", "banca1" => "Banca 1", "banca2" => "Banca 2"}
   @key "visita_pedagogica"
+  @guardians [
+    {"familia", "Luciana Martins", "Rafael Martins", "resposta"},
+    {"familia.duarte", "Marcos Duarte", "Helena Duarte", "recusada"}
+  ]
   @operator "school-review-v1"
   @people [
     {"ana", "Ana Luísa Martins", "Docência", "requester"},
     {"bia", "Beatriz Ferreira", "Coordenação pedagógica", "reviewer"}
   ]
 
-  def run! do
+  def run!(family_template_path \\ nil) do
+    family_definition =
+      family_template_path && family_template_path |> File.read!() |> Jason.decode!()
+
     targets =
       for name <- ~w(OPERATOR_DATABASE_URL DATABASE_URL) do
         uri = name |> System.fetch_env!() |> URI.parse()
@@ -55,7 +73,7 @@ defmodule Instantflow.Demo.SchoolReview do
     {:ok, :ok, _} =
       Ecto.Migrator.with_repo(OperatorRepo, fn _ ->
         Enum.each(@lanes, fn lane ->
-          inventory = install!(lane, Map.fetch!(passwords, lane))
+          inventory = install!(lane, Map.fetch!(passwords, lane), family_definition)
           IO.puts(Jason.encode!(inventory))
         end)
       end)
@@ -63,7 +81,7 @@ defmodule Instantflow.Demo.SchoolReview do
     :ok
   end
 
-  def install!(lane, password) when lane in @lanes do
+  def install!(lane, password, family_definition \\ nil) when lane in @lanes do
     validate_password!(password)
     slug = "escola-" <> lane
 
@@ -76,7 +94,7 @@ defmodule Instantflow.Demo.SchoolReview do
         unless OperatorRepo.get_by(Organization, slug: slug) do
           emails = Enum.map(~w(gestao ana bia), &email(&1, lane))
 
-          if OperatorRepo.exists?(from u in User, where: u.email in ^emails),
+          if OperatorRepo.exists?(from(u in User, where: u.email in ^emails)),
             do: raise("A demo email already belongs to another account: #{slug}")
         end
 
@@ -102,7 +120,17 @@ defmodule Instantflow.Demo.SchoolReview do
           ok!(Repo.transaction(fn -> populate!(org, lane, token, password) end))
         end
 
-        check!(org, lane, password)
+        base = check!(org, lane, password)
+
+        if family_definition do
+          Map.put(
+            base,
+            :individual,
+            family!(org, lane, password, family_definition, base.workflow_id)
+          )
+        else
+          base
+        end
       after
         OperatorRepo.query!("SELECT pg_advisory_unlock(710340, hashtext($1))", [slug])
       end
@@ -171,7 +199,7 @@ defmodule Instantflow.Demo.SchoolReview do
 
     Enum.each(@people, fn {local, _, _, binding} ->
       user = ok!(Identity.authenticate(email(local, lane), password))
-      memberships = OperatorRepo.all(from m in Membership, where: m.user_id == ^user.id)
+      memberships = OperatorRepo.all(from(m in Membership, where: m.user_id == ^user.id))
 
       unless match?(
                [%{organization_id: id, active: true, role: "staff"}] when id == org.id,
@@ -201,6 +229,203 @@ defmodule Instantflow.Demo.SchoolReview do
       teacher: email("ana", lane),
       coordinator: email("bia", lane)
     }
+  end
+
+  # The approved plan stays pinned to its original version. The individual decision is a
+  # separate ticket. The reference is the same field a coordinator fills through the UI.
+  defp family!(org, lane, password, definition, school_workflow_id) do
+    key = "autorizacao_individual_visita"
+    true = definition["template_key"] == key
+    :ok = Instantflow.WorkflowCatalog.Definition.validate(definition)
+    version = OperatorRepo.get_by!(Version, workflow_id: school_workflow_id, number: 1)
+    admin = member!(org, email("gestao", lane), "admin")
+    coordinator = member!(org, email("bia", lane), "staff")
+    teacher = member!(org, email("ana", lane), "staff")
+    parent_id = seeded_id!(teacher, "school-review-v1:approved")
+    %{ticket: parent, sections: sections} = ok!(WorkflowRuntime.get(coordinator, parent_id))
+    true = parent.workflow_version_id == version.id and parent.stage == "approved"
+
+    true =
+      Enum.any?(
+        sections,
+        &(&1.key == "request" and &1.values["summary"] == "8º A no Jardim Botânico")
+      )
+
+    bindings = %{
+      "roles" => %{
+        "coordenacao" => version.bindings["roles"]["reviewer"],
+        "responsavel" => ["external"]
+      },
+      "departments" => %{"equipe" => version.bindings["departments"]["review_department"]}
+    }
+
+    unless OperatorRepo.get_by(Workflow, organization_id: org.id, key: key) do
+      emails = Enum.map(@guardians, fn {local, _, _, _} -> email(local, lane) end)
+
+      if OperatorRepo.exists?(from(u in User, where: u.email in ^emails)),
+        do: raise("Demo family email already in use: #{org.slug}")
+
+      ok!(
+        Repo.transaction(fn ->
+          published = ok!(WorkflowCatalog.publish(admin, definition, bindings))
+
+          Enum.each(@guardians, fn guardian ->
+            seed_family!(admin, coordinator, org, lane, password, published, parent_id, guardian)
+          end)
+        end)
+      )
+    end
+
+    workflow = OperatorRepo.get_by!(Workflow, organization_id: org.id, key: key)
+    [pinned] = OperatorRepo.all(from(v in Version, where: v.workflow_id == ^workflow.id))
+
+    true =
+      pinned.definition == definition and pinned.bindings == bindings and
+        WorkflowCatalog.creatable?(coordinator, workflow.id)
+
+    ok!(Identity.authenticate(email("familia", lane), password))
+
+    entries =
+      Enum.map(@guardians, fn {local, _, student, _} ->
+        verify_family!(org, lane, coordinator, parent_id, pinned, local, student)
+      end)
+
+    [{family, own, stage}, {other, foreign, "recusada"}] = entries
+    true = stage in ["resposta", "autorizada", "recusada"]
+    {:error, :not_found} = ParticipantPages.get(family, workflow.id, "familia", foreign)
+    {:error, :not_found} = ParticipantPages.get(other, workflow.id, "familia", own)
+
+    %{
+      workflow_id: workflow.id,
+      version: pinned.number,
+      approved_visit: parent_id,
+      login: email("familia", lane),
+      student_record: own,
+      stage: stage,
+      declined_record: foreign
+    }
+  end
+
+  defp seed_family!(
+         admin,
+         coordinator,
+         org,
+         lane,
+         password,
+         published,
+         parent_id,
+         {local, name, student, stage}
+       ) do
+    attrs = %{
+      "email" => email(local, lane),
+      "role" => "external",
+      "department_id" => coordinator.department_id
+    }
+
+    invite = ok!(Identity.invite(admin, attrs))
+
+    secret =
+      if local == "familia",
+        do: password,
+        else: Base.url_encode64(:crypto.strong_rand_bytes(32))
+
+    family = accept!(org, invite.token, name, secret)
+    receipt = "school-family-v1:" <> local
+
+    Scenario.case!(coordinator, published, receipt, fn id ->
+      Scenario.save!(
+        coordinator,
+        id,
+        "convite",
+        %{
+          "estudante" => student,
+          "destino" => "Jardim Botânico",
+          "data" => "2026-12-09",
+          "orientacoes" =>
+            "Encontro na escola às 8h. Retorno previsto às 12h. Levar água e calçado fechado."
+        },
+        receipt <> ":convite"
+      )
+
+      Scenario.save!(
+        coordinator,
+        id,
+        "controle",
+        %{"registro" => parent_id},
+        receipt <> ":controle"
+      )
+
+      Scenario.transition!(coordinator, id, "abrir", receipt <> ":abrir")
+
+      for {operation, revision} <- [{"create", 0}, {"verify", 1}] do
+        ok!(
+          Participants.command(coordinator, %{
+            "operation" => operation,
+            "relationship" => "familia",
+            "ticket_id" => id,
+            "membership_id" => family.id,
+            "expected_revision" => revision,
+            "key" => receipt <> ":" <> operation
+          })
+        )
+      end
+
+      if stage == "recusada" do
+        portal = ok!(ParticipantPages.get(family, published.workflow_id, "familia", id))
+
+        ok!(
+          ParticipantPages.transition(
+            family,
+            published.workflow_id,
+            "familia",
+            id,
+            "recusar",
+            portal.revision,
+            nil,
+            receipt <> ":recusar"
+          )
+        )
+      end
+    end)
+  end
+
+  defp verify_family!(org, lane, coordinator, parent_id, pinned, local, student) do
+    family = member!(org, email(local, lane), "external")
+    true = family.grants == []
+    id = seeded_id!(coordinator, "school-family-v1:" <> local)
+    data = ok!(WorkflowRuntime.get(coordinator, id))
+    true = data.ticket.workflow_version_id == pinned.id
+
+    true =
+      Enum.any?(data.sections, &(&1.key == "controle" and &1.values["registro"] == parent_id))
+
+    portal = ok!(ParticipantPages.get(family, pinned.workflow_id, "familia", id))
+
+    true =
+      portal.history == [] and
+        Enum.all?(portal.fields, &(&1.section == "convite" and !&1.editable?))
+
+    true = Enum.any?(portal.fields, &(&1.key == "estudante" and &1.value == student))
+    {family, id, data.ticket.stage}
+  end
+
+  defp member!(org, address, role) do
+    user = OperatorRepo.get_by!(User, email: address, active: true)
+
+    [%{organization_id: id, active: true, role: ^role}] =
+      OperatorRepo.all(from(m in Membership, where: m.user_id == ^user.id))
+
+    true = id == org.id
+    Identity.scope(user.id, org.id)
+  end
+
+  defp seeded_id!(actor, key) do
+    OperatorRepo.get_by!(Receipt,
+      organization_id: actor.organization_id,
+      actor_id: actor.user_id,
+      operation: "create",
+      key: key
+    ).ticket_id
   end
 
   defp definition do
