@@ -1,24 +1,40 @@
-# Uma visita ao museu pelo InstantFlow
+# Quem decide se o 7º B pode ir ao museu?
 
-**Tempo sugerido: 4 minutos.** Ana Luísa Martins, professora de História do Colégio Ipê Amarelo, quer levar o 9º A ao museu. Beatriz Ferreira, da coordenação pedagógica, precisa decidir se a proposta atende ao objetivo da aula. A escola e as pessoas são fictícias.
+<p class="web-only"><picture><source media="(prefers-color-scheme: dark)" srcset="../../priv/static/images/instantflow-logo-dark.svg"><img src="../../priv/static/images/instantflow-logo-light.svg" width="136" alt="InstantFlow"></picture></p>
 
-## Acesso
+<p class="web-only"><a href="roteiro-visita-pedagogica.pdf">Baixar roteiro em PDF</a> · <a href="InstantFlow-banca.pptx">Slides editáveis</a> · <a href="InstantFlow-banca.pdf">Slides em PDF</a></p>
 
-Entre com a senha que acompanha o convite do seu grupo. Ana e Beatriz usam a mesma senha dentro de cada grupo. Para acompanhar os dois lados ao mesmo tempo, abra Ana em uma janela comum e Beatriz em uma janela anônima. [Entrar no InstantFlow](https://instantflow.iagobussoletti.com.br/entrar)
+Ana Luísa Martins, professora do Colégio Ipê Amarelo, propôs comparar mapas da cidade antes e depois da ferrovia. Beatriz Ferreira, da coordenação pedagógica, quer saber o que a turma vai produzir com essa comparação antes de autorizar a saída. A escola e as pessoas são fictícias.
 
-| Grupo | Conta de Ana | Conta de Beatriz | Fila do grupo após entrar |
-|---|---|---|---|
-| Gravação | `ana@gravacao.example` | `bia@gravacao.example` | [Abrir gravação](https://instantflow.iagobussoletti.com.br/o/escola-gravacao/solicitacoes) |
-| Banca 1 | `ana@banca1.example` | `bia@banca1.example` | [Abrir banca 1](https://instantflow.iagobussoletti.com.br/o/escola-banca1/solicitacoes) |
-| Banca 2 | `ana@banca2.example` | `bia@banca2.example` | [Abrir banca 2](https://instantflow.iagobussoletti.com.br/o/escola-banca2/solicitacoes) |
+**Desafio de 5 a 7 minutos.** Acompanhe a mesma solicitação pelas duas contas. Ao final, use o próprio registro para responder quem pediu uma mudança, o que a professora acrescentou e quem autorizou a visita.
 
-## Da proposta à decisão
+## Abra a escola do seu cartão
 
-1. **Proponha a visita como Ana.** Abra a fila do grupo, escolha **Nova solicitação**, selecione **Autorização de visita pedagógica** e clique em **Criar solicitação**. Anote o número do registro.
-2. **Explique o que a turma vai aprender.** Em **Turma e destino**, escreva “9º A no Museu de Arte”. Em **Objetivo pedagógico**, escreva “Comparar duas pinturas modernistas e apresentar as diferenças em sala”. Clique em **Salvar formulário**, depois em **Enviar para análise** e em **Confirmar · Enviar para análise**. A etapa passa a **Em análise**.
-3. **Decida como Beatriz.** Na outra janela, abra a fila do mesmo grupo e selecione o registro pelo número. Leia o plano, clique em **Aprovar** e em **Confirmar · Aprovar**. A etapa passa a **Aprovada**.
-4. **Mostre o resultado.** Volte ao registro de Ana e confira a etapa e o **Histórico**. Na gravação, mostre o número do registro e as duas mudanças de etapa. Para repetir, Ana pode criar outra solicitação.
+Entre como Ana em uma janela comum e como Beatriz em uma janela anônima. Use os e-mails e a senha do seu cartão. Depois do login, abra o link do **7º B** do seu grupo nas duas janelas. [Entrar no InstantFlow](https://instantflow.iagobussoletti.com.br/entrar)
 
-**Para demonstrar uma correção**, use **Solicitar correção** durante a análise, em **Outras ações** se necessário. Como Beatriz, escreva “Inclua a atividade que a turma fará depois da visita” e confirme. Como Ana, complete o objetivo, salve e escolha **Reenviar para análise**. Beatriz poderá então aprovar.
+| Grupo | 7º B no Museu de História · para experimentar | 8º A no Jardim Botânico · para consultar |
+|---|---|---|
+| Gravação | [Abrir solicitação 1](https://instantflow.iagobussoletti.com.br/o/escola-gravacao/solicitacoes/1) | [Abrir solicitação 2](https://instantflow.iagobussoletti.com.br/o/escola-gravacao/solicitacoes/2) |
+| Banca 1 | [Abrir solicitação 3](https://instantflow.iagobussoletti.com.br/o/escola-banca1/solicitacoes/3) | [Abrir solicitação 4](https://instantflow.iagobussoletti.com.br/o/escola-banca1/solicitacoes/4) |
+| Banca 2 | [Abrir solicitação 5](https://instantflow.iagobussoletti.com.br/o/escola-banca2/solicitacoes/5) | [Abrir solicitação 6](https://instantflow.iagobussoletti.com.br/o/escola-banca2/solicitacoes/6) |
 
-**Para uma consulta rápida**, entre como Beatriz e abra a visita do 8º A ao Jardim Botânico pelo link do seu grupo. O registro já mostra o plano aprovado e o histórico. Na fila há também a visita do 7º B ao Museu de História, que começa em **Em análise**. [Gravação · registro 2](https://instantflow.iagobussoletti.com.br/o/escola-gravacao/solicitacoes/2) · [Banca 1 · registro 4](https://instantflow.iagobussoletti.com.br/o/escola-banca1/solicitacoes/4) · [Banca 2 · registro 6](https://instantflow.iagobussoletti.com.br/o/escola-banca2/solicitacoes/6)
+**Se o 7º B já saiu da etapa Em análise**, crie outro caso para refazer o percurso. Como Ana, abra **Solicitações → Nova solicitação**, escolha **Autorização de visita pedagógica** e clique em **Criar solicitação**. Preencha **Turma e destino** e **Objetivo pedagógico** com “7º B no Museu de História” e “Comparar mapas da cidade antes e depois da ferrovia”. Salve o formulário, escolha **Enviar para análise** e confirme. Copie o endereço do novo registro para a janela de Beatriz.
+
+## Conduza a decisão
+
+1. **Compare o que cabe a cada pessoa.** Na etapa **Em análise**, Ana pode ler o plano que enviou. Na janela de Beatriz aparece a ação **Aprovar**. Como Beatriz, clique em **Ver fluxo desta versão**, localize a etapa atual no mapa e inspecione o caminho até **Aguardando correção**. Clique em **Voltar ao registro**.
+2. **Peça uma mudança como Beatriz.** Abra **Outras ações → Solicitar correção**. Em **Motivo obrigatório**, escreva “Que material a turma vai produzir para mostrar o que aprendeu com os mapas?”. Confirme. Volte à janela já aberta de Ana e observe a etapa mudar para **Aguardando correção**. Em **Histórico**, localize o pedido de Beatriz e leia o motivo.
+3. **Responda como Ana.** No **Plano de visita**, acrescente a frase “Cada dupla produzirá um mapa anotado com duas mudanças no traçado da cidade” ao **Objetivo pedagógico**. Clique em **Salvar formulário**. O texto já está salvo e a etapa continua em **Aguardando correção**. Escolha **Reenviar para análise** e confirme para devolver a decisão a Beatriz.
+4. **Decida com a proposta revisada.** Na janela de Beatriz, confira o texto sobre o mapa anotado e a etapa **Em análise**. Se aparecer **Confirmei a revisão dos dados atuais**, releia o plano e clique nessa confirmação para habilitar a próxima ação. Escolha **Aprovar** e confirme. Volte a Ana e confira **Aprovada**. Em **Histórico**, encontre a correção de Beatriz, o reenvio de Ana e a aprovação, com nomes e horários. Em **Ver fluxo desta versão**, confira a etapa final e a versão da publicação que rege esse registro.
+
+As contas exercitam os papéis **Docência** e **Coordenação pedagógica** que a escola vinculou a este fluxo. Criar papéis, alterar permissões e publicar modelos são tarefas da administração.
+
+## Se tiver dois minutos
+
+Entre apenas como Beatriz e abra a visita do **8º A** na última coluna da tabela. Em **Histórico**, identifique quem enviou e quem aprovou. Abra **Ver fluxo desta versão** e confira onde o caso terminou. Essa consulta pode ser repetida a qualquer momento.
+
+## Para a gravação
+
+Deixe as duas sessões abertas antes de começar a gravar. Enquadre o número do registro e as janelas lado a lado na devolução. Mostre a tela de Ana recebendo a nova etapa, a frase acrescentada ao plano e o histórico final. Para ensaiar a narração, a escola da gravação também tem uma visita concluída com devolução, dois salvamentos do plano, reenvio e aprovação. [Ver o histórico do ensaio · registro 8](https://instantflow.iagobussoletti.com.br/o/escola-gravacao/solicitacoes/8)
+
+**Exploração opcional de edição concorrente.** Antes do reenvio da etapa 3, abra o mesmo registro em duas abas da sessão de Ana. Digite finais diferentes no objetivo nas duas abas antes de salvar a primeira. Na segunda, procure o aviso de rascunho preservado e abra **Revisar alterações**. Compare **Valor salvo** e **Meu rascunho**, componha o texto que deseja manter e escolha **Reaplicar formulário revisado → Salvar formulário**. Confira o texto final na primeira aba antes de reenviar.

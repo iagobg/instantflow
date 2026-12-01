@@ -1,5 +1,9 @@
 # Organization roles and school workflow measurements
 
+<p class="web-only"><picture><source media="(prefers-color-scheme: dark)" srcset="../../../priv/static/images/instantflow-logo-dark.svg"><img src="../../../priv/static/images/instantflow-logo-light.svg" width="136" alt="InstantFlow"></picture></p>
+
+<p class="web-only"><a href="report.pdf">Download the report (PDF)</a></p>
+
 Measurements ran on November 30, 2026, Brasília time. The application under test was [release 283deb3](https://github.com/iagobg/instantflow/commit/283deb331984aa1840818fbecfff01b99918a072). Both campaigns ran on a local WSL2 workstation with an i7-13700KF, 24 logical CPUs, 31 GiB of memory, PostgreSQL 16.15, Elixir 1.19.5 and Erlang/OTP 28. Each campaign created and removed its own PostgreSQL cluster. The application used the non-owner runtime role. The two environment records identify the source tree, harness files and UTC start times. [Backend environment](backend/environment.json) · [Browser environment](browser/environment.json)
 
 ## School workflow in Chromium
@@ -74,5 +78,7 @@ python3 scripts/role_evidence/figures.py "$out"
 ```
 
 The collector starts the application and PostgreSQL on loopback ports, applies the migrations, provisions the database login and runs each profile serially. A failed migration, browser assertion or correctness check aborts collection. It records input hashes before and after each campaign. To use an already installed matching Chromium, set `CHROMIUM_EXECUTABLE` to its executable. For a new measurement, allow each invocation to finish before starting another workload on the same machine. [Collector](../../../scripts/role_evidence/run.sh) · [Metric reduction and figure generation](../../../scripts/role_evidence/figures.py) · [Machine-readable summary](summary.json)
+
+The figures use the application's light-theme wordmark and design tokens. Install `rsvg-convert` or `gdk-pixbuf-thumbnailer` with SVG support to render the PNGs. Pass `--inter-font /path/to/Inter-variable.ttf` to the figure generator to reproduce the presentation typography. To regenerate the two PDF handouts from their Markdown sources, use Python with `markdown-it-py` and `beautifulsoup4`, and the Playwright setup above. Run `python3 scripts/role_evidence/handouts.py --font-dir /path/to/fonts` with the Inter and JetBrains Mono variable TTFs named as described by `--help`. [Visual identity](../../../design/visual-identity/README.md)
 
 The November 6 hosted run used an earlier application revision and a different machine. Its results remain available as historical evidence. [November hosted report](../../current-benchmark-report-2026-11-07.md)
